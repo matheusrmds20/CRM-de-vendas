@@ -49,3 +49,7 @@ Desktop.ini
 # Docker / local overrides
 docker-compose.override.yml
 
+scripts/
+.editorconfig
+PLANO_CORRECOES.md
+alembic.ini
