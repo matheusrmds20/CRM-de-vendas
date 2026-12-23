@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Sidebar } from '../components/layout/Sidebar';
-import { Header } from '../components/layout/Header';
 import { 
   profileSettingsSchema, 
   createUserSchema, 
@@ -17,11 +15,10 @@ import { type UserResponse } from '../services/auth.service';
 import { UserManagementModal } from '../components/users/UserManagementModal';
 
 interface ConfigPageProps {
-  onNavigate?: (path: string) => void;
   isAdmin?: boolean;
 }
 
-export const ConfigPage: React.FC<ConfigPageProps> = ({ onNavigate, isAdmin = true }) => {
+export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
   const { user, refreshUser } = useAuth();
   const [profileMessage, setProfileMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [userMessage, setUserMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -165,18 +162,10 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onNavigate, isAdmin = tr
   };
 
   return (
-    <div className="flex h-screen w-screen bg-[#FAF6F0] overflow-hidden">
-      {}
-      <Sidebar currentPath="config" onNavigate={onNavigate} />
-
-      {}
-      <div className="flex-1 flex flex-col overflow-y-auto">
-        <Header onNavigate={onNavigate} />
-
+    <>
         <main className="p-8 sm:p-10 max-w-6xl space-y-8">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
-            
-            {}
+          
             <div>
               <h2 className="text-2xl font-bold text-[#8A4A28] mb-4">
                 Configurações de perfil
@@ -230,7 +219,6 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onNavigate, isAdmin = tr
                       Alterar senha
                     </h4>
 
-                    {}
                     <div className="mb-3">
                       <input
                         type="password"
@@ -256,7 +244,6 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onNavigate, isAdmin = tr
                       )}
                     </div>
 
-                    {}
                     <div>
                       <input
                         type="password"
@@ -270,7 +257,6 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onNavigate, isAdmin = tr
                     </div>
                   </div>
 
-                  {}
                   <div className="pt-4">
                     <button
                       type="submit"
@@ -305,7 +291,6 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onNavigate, isAdmin = tr
                   )}
 
                   <form onSubmit={handleSubmitUser(onUserSubmit)} className="space-y-5">
-                    {}
                     <div>
                       <input
                         type="text"
@@ -331,7 +316,6 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onNavigate, isAdmin = tr
                       )}
                     </div>
 
-                    {}
                     <div>
                       <input
                         type="password"
@@ -432,7 +416,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onNavigate, isAdmin = tr
 
           </div>
         </main>
-      </div>
+
       <UserManagementModal
         user={selectedUser}
         isOpen={selectedUser !== null}
@@ -440,6 +424,7 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ onNavigate, isAdmin = tr
         onSave={handleUpdateUser}
         onDelete={handleDeleteUser}
       />
-    </div>
+
+    </>
   );
 };

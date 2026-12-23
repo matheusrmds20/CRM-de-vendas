@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { authService, type UserResponse } from '../services/auth.service';
 import { AuthContext } from './auth-context';
 
@@ -13,14 +14,16 @@ function readStoredUser(): UserResponse | null {
 }
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const navigate = useNavigate();
   const [user, setUser] = useState<UserResponse | null>(readStoredUser);
-  const [isLoading, setIsLoading] = useState(() => !localStorage.getItem('token'));
+  const [isLoading, setIsLoading] = useState(() => !!localStorage.getItem('token'));
 
   const logout = useCallback(() => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setUser(null);
-  }, []);
+    navigate('/login', { replace: true });
+  }, [navigate]);
 
   const refreshUser = useCallback(async () => {
     try {
@@ -34,9 +37,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, [logout]);
 
   useEffect(() => {
-    if (localStorage.getItem('token')) {
-      refreshUser().finally(() => setIsLoading(false));
-    }
+    if (!localStorage.getItem('token')) return;
+    refreshUser().finally(() => setIsLoading(false));
   }, [refreshUser]);
 
   const login = async (username: string, password: string) => {

@@ -1,17 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Sidebar } from '../components/layout/Sidebar';
-import { Header } from '../components/layout/Header';
 import { CompanyModal } from '../components/companies/CompanyModal';
 import { type CompanyItem, type CompanyFormData } from '../schemas/company.schema';
 import { companiesService } from '../services/companies.service';
 import { getApiErrorMessage } from '../services/apiError';
 import { Plus, Edit3, Trash2, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
 
-interface AdminCompaniesPageProps {
-  onNavigate?: (path: string) => void;
-}
-
-export const AdminCompaniesPage: React.FC<AdminCompaniesPageProps> = ({ onNavigate }) => {
+export const AdminCompaniesPage: React.FC = () => {
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -112,16 +106,8 @@ export const AdminCompaniesPage: React.FC<AdminCompaniesPageProps> = ({ onNaviga
   };
 
   return (
-    <div className="flex h-screen w-screen bg-[#FAF6F0] overflow-hidden">
-      {}
-      <Sidebar currentPath="empresas" onNavigate={onNavigate} />
-
-      {}
-      <div className="flex-1 flex flex-col overflow-y-auto">
-        <Header onNavigate={onNavigate} />
-
+    <>
         <main className="p-8 sm:p-10 space-y-6 max-w-7xl">
-          {}
           <div className="flex items-center justify-between">
             <h2 className="text-3xl font-bold text-[#3B2317] tracking-tight">
               Gestão de Empresas
@@ -261,7 +247,6 @@ export const AdminCompaniesPage: React.FC<AdminCompaniesPageProps> = ({ onNaviga
             </div>
           )}
         </main>
-      </div>
 
       {/* Modal de CRUD */}
       <CompanyModal
@@ -273,6 +258,7 @@ export const AdminCompaniesPage: React.FC<AdminCompaniesPageProps> = ({ onNaviga
         onSave={handleSaveCompany}
         initialData={editingCompany}
       />
-    </div>
+
+    </>
   );
 };
