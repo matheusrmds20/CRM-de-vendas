@@ -1,6 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { Sidebar } from '../components/layout/Sidebar';
-import { Header } from '../components/layout/Header';
 import { LeadCard, type Lead } from '../components/dashboard/LeadCard';
 import { CompanyCard, type Company } from '../components/dashboard/CompanyCard';
 import { LeadDetailModal } from '../components/leads/LeadDetailModal';
@@ -16,11 +14,7 @@ const statusApiToFrontend: Record<string, 'Novo' | 'Em Contato' | 'Ganho' | 'Per
   lost: 'Perdido',
 };
 
-interface DashboardPageProps {
-  onNavigate?: (path: string) => void;
-}
-
-export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
+export const DashboardPage: React.FC = () => {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -75,21 +69,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     fetchData();
   }, []);
   return (
-    <div className="flex h-screen w-screen bg-[#FAF6F0] overflow-hidden">
-      {}
-      <Sidebar currentPath="dashboard" onNavigate={onNavigate} />
-
-      {}
-      <div className="flex-1 flex flex-col overflow-y-auto">
-        <Header onNavigate={onNavigate} />
-
+    <>
         <main className="p-8 sm:p-10 space-y-10 max-w-7xl">
           {error && (
             <div className="bg-[#EFE8DC]/50 rounded-3xl border border-[#DFD6C7] p-6 text-center">
               <p className="text-[#B75828] text-sm font-semibold">{error}</p>
             </div>
           )}
-          {}
           <section>
             <div className="flex items-center justify-between mb-5">
               <h3 className="text-xl font-bold text-[#3B2317]">Leads recentes</h3>
@@ -122,7 +108,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           <section>
             <div className="flex items-center justify-between mb-5">
               <h3 className="text-xl font-bold text-[#3B2317]">Empresas vinculadas</h3>
-              
+            
               {/* Funil visual decorativo estilizado */}
               <div className="flex items-center gap-2">
                 <div className="flex flex-col items-center gap-0.5">
@@ -151,7 +137,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             )}
           </section>
         </main>
-      </div>
 
       {/* Modal de Detalhe do Lead */}
       <LeadDetailModal
@@ -168,6 +153,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           setLeads((prev) => prev.filter((lead) => lead.id !== id));
         }}
       />
-    </div>
+
+    </>
   );
 };

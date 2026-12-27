@@ -1,13 +1,11 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 import { useAuth } from '../../contexts/useAuth';
 
-interface HeaderProps {
-  onNavigate?: (path: string) => void;
-}
-
-export const Header: React.FC<HeaderProps> = ({ onNavigate }) => {
+export const Header: React.FC = () => {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const displayName = user?.username ? user.username.charAt(0).toUpperCase() + user.username.slice(1) : 'Usuário';
 
   return (
@@ -33,7 +31,7 @@ export const Header: React.FC<HeaderProps> = ({ onNavigate }) => {
           type="button"
           title="Abrir configurações"
           aria-label="Abrir configurações"
-          onClick={() => onNavigate?.('config')}
+          onClick={() => navigate('/config')}
           className="w-10 h-10 rounded-full border-2 border-white bg-[#98AE9D] text-white text-base font-bold shadow-sm cursor-pointer hover:ring-2 hover:ring-[#B75828]/40 transition-all"
         >
           {displayName.charAt(0).toUpperCase()}

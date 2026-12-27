@@ -1,17 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Sidebar } from '../components/layout/Sidebar';
-import { Header } from '../components/layout/Header';
 import { CompanyCardDetailed } from '../components/companies/CompanyCardDetailed';
 import { type CompanyItem } from '../schemas/company.schema';
 import { companiesService } from '../services/companies.service';
 import { getApiErrorStatus } from '../services/apiError';
 import { Filter, Loader2 } from 'lucide-react';
 
-interface CompaniesPageProps {
-  onNavigate?: (path: string) => void;
-}
-
-export const CompaniesPage: React.FC<CompaniesPageProps> = ({ onNavigate }) => {
+export const CompaniesPage: React.FC = () => {
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,16 +45,8 @@ export const CompaniesPage: React.FC<CompaniesPageProps> = ({ onNavigate }) => {
   }, []);
 
   return (
-    <div className="flex h-screen w-screen bg-[#FAF6F0] overflow-hidden">
-      {}
-      <Sidebar currentPath="empresas" onNavigate={onNavigate} />
-
-      {}
-      <div className="flex-1 flex flex-col overflow-y-auto">
-        <Header onNavigate={onNavigate} />
-
+    <>
         <main className="p-8 sm:p-10 space-y-8 max-w-7xl">
-          {}
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-3xl font-bold text-[#3B2317] tracking-tight">
@@ -68,7 +54,6 @@ export const CompaniesPage: React.FC<CompaniesPageProps> = ({ onNavigate }) => {
               </h2>
             </div>
 
-            {}
             <button
               title="Filtrar Empresas"
               className="p-2.5 text-[#5A4B42] hover:text-[#3B2317] hover:bg-[#EFE8DC] rounded-xl border border-[#DFD6C7] transition-all cursor-pointer"
@@ -107,7 +92,7 @@ export const CompaniesPage: React.FC<CompaniesPageProps> = ({ onNavigate }) => {
             </div>
           )}
         </main>
-      </div>
-    </div>
+
+    </>
   );
 };

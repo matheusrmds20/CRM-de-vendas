@@ -44,7 +44,7 @@ leads, propostas e atividades sao preservados).
 | --- | --- |
 | Backend | Python 3.12+, FastAPI, SQLAlchemy 2.0, Pydantic v2, Alembic, slowapi (rate limiting) |
 | Banco de dados | PostgreSQL 16 |
-| Frontend | React 19, TypeScript, Vite, Tailwind CSS, Zod, React Hook Form, axios |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS, React Router 7, Zod, React Hook Form, axios |
 | Testes | Pytest, GitHub Actions (CI) |
 | Infraestrutura local | Docker Compose |
 
@@ -252,8 +252,22 @@ frontend/src/
 
 ### Navegacao e telas
 
-A navegacao e controlada por estado local em `App.tsx` (`dashboard`, `empresas`, `leads`, `config`).
-O pacote `react-router-dom` esta instalado, mas nao e utilizado atualmente.
+A navegacao usa `react-router-dom` (v7) com `BrowserRouter` em `frontend/src/main.tsx` e a tabela de
+rotas em `frontend/src/App.tsx`. O shell autenticado (sidebar + header) vive em
+`components/layout/AppLayout.tsx`, que renderiza o `<Outlet />` das paginas.
+
+| Rota | Tela | Observacao |
+| --- | --- | --- |
+| `/login` | `LoginPage` | Redireciona para `/dashboard` se ja houver sessao. |
+| `/dashboard` | `DashboardPage` | Rota padrao; destinos desconhecidos caem aqui. |
+| `/empresas` | `AdminCompaniesPage` / `CompaniesPage` | A rota e a mesma; o componente muda conforme `user.role === 'admin'`. |
+| `/leads` | `LeadsPage` | |
+| `/config` | `ConfigPage` | Recebe `isAdmin` via props. |
+| `*` | — | Redireciona para `/dashboard` (autenticado) ou `/login` (anonimo). |
+
+Rotas protegidas: `ProtectedRoutes` em `App.tsx` mostra o spinner de carregamento enquanto
+`AuthContext` valida o token e, sem sessao, redireciona para `/login` com `replace`. O `logout()`
+do `AuthContext` navega para `/login`.
 
 | Tela | Responsabilidade |
 | --- | --- |
@@ -282,9 +296,9 @@ As chamadas ficam centralizadas em `frontend/src/services/`. O cliente adiciona 
 cabecalho `Authorization: Bearer <token>` quando ha uma sessao ativa. Caso a API responda `401`, a
 sessao local e removida e a aplicacao retorna ao login.
 
-> O React Query (`@tanstack/react-query`) esta instalado e o `QueryClientProvider` esta configurado
-> em `frontend/src/main.tsx`, mas as telas atuais ainda fazem data fetching com `axios` + `useEffect`.
-> O React Query ainda nao e usado de forma efetiva.
+> O data fetching e feito com `axios` + `useEffect` em cada pagina (sem lib de cache). O
+> `@tanstack/react-query` foi removido do projeto: nao era usado e nao havia necessidade no tamanho
+> atual da aplicacao.
 
 ## Testes
 

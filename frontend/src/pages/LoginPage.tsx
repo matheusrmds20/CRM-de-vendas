@@ -5,9 +5,11 @@ import { getApiErrorMessage } from '../services/apiError';
 import { User, Lock, AlertCircle } from 'lucide-react';
 import { loginSchema, type LoginFormData } from '../schemas/auth.schema';
 import { useAuth } from '../contexts/useAuth';
+import { useNavigate } from 'react-router-dom';
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
+  const navigate = useNavigate();
   const [apiError, setApiError] = useState<string | null>(null);
 
   const {
@@ -26,6 +28,7 @@ export const LoginPage: React.FC = () => {
     setApiError(null);
     try {
       await login(data.username, data.password);
+      navigate('/dashboard', { replace: true });
     } catch (err) {
       console.error('Erro no login:', err);
       setApiError(getApiErrorMessage(err, 'Não foi possível conectar ao servidor. Verifique suas credenciais.'));

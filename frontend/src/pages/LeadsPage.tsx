@@ -1,6 +1,4 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Sidebar } from '../components/layout/Sidebar';
-import { Header } from '../components/layout/Header';
 import { LeadCardDetailed } from '../components/dashboard/LeadCard';
 import { LeadCreateModal } from '../components/leads/LeadCreateModal';
 import { LeadDetailModal } from '../components/leads/LeadDetailModal';
@@ -43,11 +41,7 @@ const mapLead = (lead: LeadApiResponse): LeadItem => ({
   estimatedValue: lead.estimated_value ?? undefined,
 });
 
-interface LeadsPageProps {
-  onNavigate?: (path: string) => void;
-}
-
-export const LeadsPage: React.FC<LeadsPageProps> = ({ onNavigate }) => {
+export const LeadsPage: React.FC = () => {
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -138,16 +132,8 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({ onNavigate }) => {
   }, [leads, searchTerm, selectedStatus, sortOrder]);
 
   return (
-    <div className="flex h-screen w-screen bg-[#FAF6F0] overflow-hidden">
-      {}
-      <Sidebar currentPath="leads" onNavigate={onNavigate} />
-
-      {}
-      <div className="flex-1 flex flex-col overflow-y-auto">
-        <Header onNavigate={onNavigate} />
-
+    <>
         <main className="p-8 sm:p-10 space-y-8 max-w-7xl">
-          {}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <h2 className="text-3xl font-bold text-[#3B2317] tracking-tight">
               Todas as Leads
@@ -162,7 +148,6 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({ onNavigate }) => {
                 <span>Criar Lead</span>
               </button>
 
-              {}
               <div className="relative flex items-center">
                 <Search className="absolute left-3.5 w-4 h-4 text-[#8C988D]" />
                 <input
@@ -250,7 +235,6 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({ onNavigate }) => {
             </div>
           )}
         </main>
-      </div>
 
       {/* Modal de Detalhe do Lead */}
       <LeadDetailModal
@@ -275,6 +259,7 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({ onNavigate }) => {
         onClose={() => setIsCreateModalOpen(false)}
         onSave={handleCreateLead}
       />
-    </div>
+
+    </>
   );
 };
