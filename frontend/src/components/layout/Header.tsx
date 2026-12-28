@@ -3,40 +3,55 @@ import { useNavigate } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 import { useAuth } from '../../contexts/useAuth';
 
+function getInitials(username?: string): string {
+  if (!username) return 'U';
+  const parts = username.split(/[.\s_-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return username.slice(0, 2).toUpperCase();
+}
+
+function getDisplayName(username?: string): string {
+  if (!username) return 'Usuário';
+  return username
+    .split(/[.\s_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
 export const Header: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const displayName = user?.username ? user.username.charAt(0).toUpperCase() + user.username.slice(1) : 'Usuário';
+  const displayName = getDisplayName(user?.username);
 
   return (
-    <header className="h-20 bg-transparent flex items-center justify-between px-8 py-4 border-b border-[#E3DBD0]">
-      {}
-      <h2 className="text-2xl font-bold text-[#3B2317] tracking-tight">
-        Boas-vindas, {displayName}
-      </h2>
+    <header className="flex h-topbar shrink-0 items-center justify-between border-b border-line bg-surface px-5">
+      <p className="truncate text-[15px] font-semibold text-ink">Boas-vindas, {displayName}</p>
 
-      {/* Logout & Perfil */}
-      <div className="flex items-center gap-4">
-        {/* Logout */}
-        <button 
-          onClick={logout}
-          title="Sair do sistema"
-          className="p-2 text-[#685A52] hover:text-red-600 transition-colors rounded-full hover:bg-red-50 cursor-pointer"
-        >
-          <LogOut className="w-5 h-5" />
-        </button>
-
-        {/* Perfil */}
+      <div className="flex items-center gap-2">
         <button
           type="button"
+          onClick={logout}
+          title="Sair do sistema"
+          aria-label="Sair do sistema"
+          className="flex size-9 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink"
+        >
+          <LogOut className="size-[18px]" aria-hidden />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/config')}
           title="Abrir configurações"
           aria-label="Abrir configurações"
-          onClick={() => navigate('/config')}
-          className="w-10 h-10 rounded-full border-2 border-white bg-[#98AE9D] text-white text-base font-bold shadow-sm cursor-pointer hover:ring-2 hover:ring-[#B75828]/40 transition-all"
+          className="grid size-9 place-items-center rounded-md bg-sage text-[13px] font-semibold text-white transition-colors hover:bg-sage-deep"
         >
-          {displayName.charAt(0).toUpperCase()}
+          {getInitials(user?.username)}
         </button>
       </div>
     </header>
   );
 };
+

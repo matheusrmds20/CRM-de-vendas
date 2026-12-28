@@ -1,14 +1,15 @@
-﻿import { z } from 'zod';
+import { z } from 'zod';
 
+/** Entrada do formulário (o `.trim()` no usuário evita espaços acidentais). */
 export const loginSchema = z.object({
   username: z
     .string()
-    .min(1, 'O usuário é obrigatório')
-    .min(3, 'O usuário deve ter no mínimo 3 caracteres'),
-  password: z
-    .string()
-    .min(1, 'A senha é obrigatória')
-    .min(6, 'A senha deve ter no mínimo 6 caracteres'),
+    .transform((value) => value.trim())
+    .refine((value) => value.length >= 3, 'O usuário deve ter no mínimo 3 caracteres'),
+  password: z.string().min(1, 'A senha é obrigatória'),
 });
 
-export type LoginFormData = z.infer<typeof loginSchema>;
+/** Saída do schema (após as transformações). */
+export type LoginFormData = z.output<typeof loginSchema>;
+/** Entrada do schema (antes das transformações). */
+export type LoginFormInput = z.input<typeof loginSchema>;

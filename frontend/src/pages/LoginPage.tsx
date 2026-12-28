@@ -1,27 +1,31 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { getApiErrorMessage } from '../services/apiError';
-import { User, Lock, AlertCircle } from 'lucide-react';
-import { loginSchema, type LoginFormData } from '../schemas/auth.schema';
+import { Eye, EyeOff, LifeBuoy, Lock, User } from 'lucide-react';
+import { BrandMark } from '../components/layout/BrandMark';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { InlineAlert } from '../components/ui/Feedback';
+import { loginSchema, type LoginFormData, type LoginFormInput } from '../schemas/auth.schema';
 import { useAuth } from '../contexts/useAuth';
-import { useNavigate } from 'react-router-dom';
+import { getApiErrorMessage } from '../services/apiError';
+
+const SUPPORT_EMAIL = 'suporte@clientel.com.br';
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [apiError, setApiError] = useState<string | null>(null);
+  const [isPasswordVisible, setIsPasswordVisible] = useState(false);
 
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<LoginFormData>({
-    resolver: zodResolver(loginSchema),
-    defaultValues: {
-      username: '',
-      password: '',
-    },
+  } = useForm<LoginFormInput, unknown, LoginFormData>({
+    resolver: zodResolver(loginSchema, undefined, { raw: true }),
+    defaultValues: { username: '', password: '' },
   });
 
   const onSubmit = async (data: LoginFormData) => {
@@ -31,128 +35,103 @@ export const LoginPage: React.FC = () => {
       navigate('/dashboard', { replace: true });
     } catch (err) {
       console.error('Erro no login:', err);
-      setApiError(getApiErrorMessage(err, 'Não foi possível conectar ao servidor. Verifique suas credenciais.'));
+      setApiError(
+        getApiErrorMessage(err, 'Não foi possível conectar ao servidor. Verifique suas credenciais.'),
+      );
     }
   };
 
   return (
-    <main className="h-screen w-screen overflow-hidden grid grid-cols-1 md:grid-cols-2">
-      {}
-      <div className="relative bg-gradient-to-br from-[#CD8463] via-[#C59B80] to-[#98AE9D] flex items-center justify-center p-8 overflow-hidden h-full">
-        {}
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-35">
-          <svg
-            className="w-[180%] h-[180%] max-w-none"
-            viewBox="0 0 600 600"
-            fill="none"
-            stroke="white"
-            strokeWidth="0.9"
+    <main className="flex min-h-screen w-full bg-page p-6">
+      {/* Folha branca que ocupa a página dentro da moldura neutra de 24px */}
+      <div className="flex min-h-[calc(100vh-48px)] w-full flex-col-reverse overflow-hidden rounded-lg border border-line bg-surface lg:flex-row lg:items-stretch">
+        {/* Coluna de respiro: apenas o contato de suporte e o copyright */}
+        <div className="flex w-full flex-col justify-end px-6 pb-8 lg:w-[58%] lg:px-14 lg:pb-14">
+          <a
+            href={`mailto:${SUPPORT_EMAIL}`}
+            className="mb-2 inline-flex items-center gap-2 text-[13px] text-ink-3 transition-colors hover:text-ink-2"
           >
-            {[...Array(16)].map((_, i) => (
-              <ellipse
-                key={i}
-                cx="300"
-                cy="300"
-                rx={80 + i * 22}
-                ry={55 + i * 18}
-                strokeDasharray="4 4"
-              />
-            ))}
-          </svg>
+            <LifeBuoy className="size-4 shrink-0" aria-hidden />
+            Suporte: {SUPPORT_EMAIL}
+          </a>
+          <p className="text-[13px] leading-5 text-ink-3">© 2026 Clientel CRM</p>
         </div>
 
-        {/* Logo Central */}
-        <div className="relative z-10 w-36 h-36 rounded-full border-[4px] border-white/75 bg-white/20 backdrop-blur-md shadow-2xl flex items-center justify-center transition-transform hover:scale-105 duration-300">
-          <span className="text-6xl font-black text-white/95 drop-shadow-md select-none">
-            C
-          </span>
-          <div className="absolute top-5 right-5 w-3 h-3 bg-white/95 rounded-full" />
-        </div>
-      </div>
+        {/* Coluna do formulário, separada pela régua vertical */}
+        <div className="flex w-full items-center border-line px-6 py-12 lg:w-[42%] lg:border-l lg:px-14">
+          <div className="w-[360px] max-w-full">
+            <BrandMark />
 
-      {/* Lado Direito - Formulário em tela cheia */}
-      <div className="bg-[#FAF6F0] p-8 sm:p-16 lg:p-24 flex flex-col justify-center items-center h-full">
-        <div className="w-full max-w-md">
-          <div className="text-center mb-10">
-            <h1 className="text-4xl font-bold text-[#3B2317] tracking-tight mb-3">
+            <h1 className="mt-10 text-[24px] font-semibold leading-8 tracking-[-0.02em] text-ink">
               Boas-vindas de volta
             </h1>
-            <p className="text-base text-[#73635B]">
-              Entre no seu painel de CRM
-            </p>
-          </div>
+            <p className="mt-1 text-[14px] leading-5 text-ink-2">Entre no seu painel de CRM</p>
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 w-full">
-            {apiError && (
-              <div className="flex items-center gap-2.5 p-3.5 bg-red-100 border border-red-300 text-red-700 text-sm rounded-2xl">
-                <AlertCircle className="w-5 h-5 shrink-0" />
-                <span>{apiError}</span>
-              </div>
-            )}
+            <form className="mt-7 flex flex-col" onSubmit={handleSubmit(onSubmit)} noValidate>
+              {apiError ? (
+                <InlineAlert tone="danger" className="mb-5">
+                  {apiError}
+                </InlineAlert>
+              ) : null}
 
-            {/* Campo Username */}
-            <div>
-              <label className="block text-sm font-semibold text-[#48372F] mb-2 ml-1">
-                Usuário
-              </label>
-              <div className="relative flex items-center">
-                <User className="absolute left-4 w-5 h-5 text-[#8B988C]" />
-                <input
-                  type="text"
-                  placeholder="Usuário"
-                  {...register('username')}
-                  className={`w-full pl-12 pr-4 py-3.5 bg-[#F4F1EA] border ${
-                    errors.username ? 'border-red-400 focus:border-red-500' : 'border-[#A3B3A5] focus:border-[#77917B]'
-                  } rounded-2xl text-base text-[#3B2317] placeholder-[#A09890] focus:outline-none focus:ring-2 focus:ring-[#77917B]/20 transition-all`}
-                />
-              </div>
-              {errors.username && (
-                <p className="text-xs text-red-500 mt-1.5 ml-1">{errors.username.message}</p>
-              )}
-            </div>
+              <Field
+                label="Usuário"
+                autoComplete="username"
+                placeholder="Usuário"
+                leadingIcon={<User className="size-4" aria-hidden />}
+                error={errors.username?.message}
+                {...register('username')}
+              />
 
-            {/* Campo Senha */}
-            <div>
-              <label className="block text-sm font-semibold text-[#48372F] mb-2 ml-1">
-                Senha
-              </label>
-              <div className="relative flex items-center">
-                <Lock className="absolute left-4 w-5 h-5 text-[#8B988C]" />
-                <input
-                  type="password"
-                  placeholder="Senha"
-                  {...register('password')}
-                  className={`w-full pl-12 pr-4 py-3.5 bg-[#F4F1EA] border ${
-                    errors.password ? 'border-red-400 focus:border-red-500' : 'border-[#A3B3A5] focus:border-[#77917B]'
-                  } rounded-2xl text-base text-[#3B2317] placeholder-[#A09890] focus:outline-none focus:ring-2 focus:ring-[#77917B]/20 transition-all`}
-                />
-              </div>
-              {errors.password && (
-                <p className="text-xs text-red-500 mt-1.5 ml-1">{errors.password.message}</p>
-              )}
-            </div>
+              <Field
+                label="Senha"
+                className="mt-[18px]"
+                containerClassName="mt-[18px]"
+                autoComplete="current-password"
+                type={isPasswordVisible ? 'text' : 'password'}
+                placeholder="Senha"
+                leadingIcon={<Lock className="size-4" aria-hidden />}
+                error={errors.password?.message}
+                trailing={
+                  <button
+                    type="button"
+                    onClick={() => setIsPasswordVisible((visible) => !visible)}
+                    aria-label={isPasswordVisible ? 'Ocultar senha' : 'Mostrar senha'}
+                    aria-pressed={isPasswordVisible}
+                    title={isPasswordVisible ? 'Ocultar senha' : 'Mostrar senha'}
+                    className="flex size-9 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink-2"
+                  >
+                    {isPasswordVisible ? (
+                      <EyeOff className="size-4" aria-hidden />
+                    ) : (
+                      <Eye className="size-4" aria-hidden />
+                    )}
+                  </button>
+                }
+                {...register('password')}
+              />
 
-            {/* Botão Sign In */}
-            <div className="pt-3">
-              <button
+              <Button
                 type="submit"
-                disabled={isSubmitting}
-                className="w-full py-3.5 bg-[#B75828] hover:bg-[#A14A1E] active:scale-[0.99] text-white font-semibold rounded-full shadow-lg hover:shadow-xl transition-all text-base tracking-wide cursor-pointer"
+                variant="primary"
+                size="lg"
+                isLoading={isSubmitting}
+                className="mt-6 w-full"
               >
-                Entrar
-              </button>
-            </div>
+                {isSubmitting ? 'Entrando...' : 'Entrar'}
+              </Button>
 
-            {/* Forgot Password */}
-            <div className="text-center pt-2">
-              <a
-                href="#forgot-password"
-                className="text-sm text-[#7B6C64] hover:text-[#3B2317] hover:underline transition-colors"
-              >
-                Esqueceu a senha?
-              </a>
-            </div>
-          </form>
+              {/* Ainda não existe fluxo de recuperação na API; o pedido segue para o suporte. */}
+              <div className="mt-3.5 flex justify-end">
+                <a
+                  href={`mailto:${SUPPORT_EMAIL}?subject=Redefini%C3%A7%C3%A3o%20de%20senha%20-%20Clientel%20CRM`}
+                  className="text-[13px] leading-5 text-ink-2 underline-offset-[3px] transition-colors hover:text-ink hover:underline"
+                >
+                  Esqueceu a senha? Fale com o suporte
+                </a>
+              </div>
+            </form>
+          </div>
         </div>
       </div>
     </main>

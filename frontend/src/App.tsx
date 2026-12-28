@@ -6,20 +6,15 @@ import { AdminCompaniesPage } from './pages/AdminCompaniesPage';
 import { LeadsPage } from './pages/LeadsPage';
 import { ConfigPage } from './pages/ConfigPage';
 import { AppLayout } from './components/layout/AppLayout';
+import { SessionLoading } from './components/layout/SessionLoading';
 import { AuthProvider } from './contexts/AuthContext';
 import { useAuth } from './contexts/useAuth';
-
-const LoadingScreen = () => (
-  <div className="h-screen w-screen flex items-center justify-center bg-[#FAF6F0]">
-    <div className="animate-spin rounded-full h-12 w-12 border-4 border-[#B75828] border-t-transparent" />
-  </div>
-);
 
 function ProtectedRoutes() {
   const { isAuthenticated, isLoading, user } = useAuth();
 
   if (isLoading) {
-    return <LoadingScreen />;
+    return <SessionLoading />;
   }
 
   if (!isAuthenticated) {
@@ -48,7 +43,7 @@ function AppRoutes() {
   const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
-    return <LoadingScreen />;
+    return <SessionLoading />;
   }
 
   return (
@@ -71,3 +66,4 @@ function App() {
 }
 
 export default App;
+

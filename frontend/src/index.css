@@ -1,6 +1,82 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/inter-400.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/inter-500.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/inter-600.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/inter-700.ttf') format('truetype');
+}
+
 @theme {
+  /* Superfícies e linhas */
+  --color-page: #f7f5f2;
+  --color-surface: #ffffff;
+  --color-surface-muted: #fbfaf8;
+  --color-surface-sunken: #f2efea;
+  --color-surface-hover: #f1eee9;
+  --color-line: #e4e0da;
+  --color-line-strong: #d6d0c7;
+  --color-line-hover: #bfb7ac;
+
+  /* Texto */
+  --color-ink: #2b2420;
+  --color-ink-2: #5c524b;
+  --color-ink-3: #857a72;
+
+  /* Marca: terracota é ação primária; sálvia é escopo e seleção */
+  --color-terra: #b75828;
+  --color-terra-hover: #9e4820;
+  --color-terra-soft: #fdf7f5;
+  --color-terra-line: #c98a78;
+  --color-terra-deep: #a2411c;
+
+  --color-sage: #547a5f;
+  --color-sage-2: #7c9b83;
+  --color-sage-deep: #2f4a37;
+  --color-sage-fill: #eaf0e9;
+  --color-sage-fill-2: #dfe8de;
+  --color-sage-line: #c4d4c4;
+
+  /* Etapas e resultados */
+  --color-committed: #7a6248;
+  --color-lost: #8a8a8a;
+  --color-danger: #b3261e;
+  --color-danger-fill: #fdf3f2;
+  --color-danger-line: #d48b85;
+
+  /* Tipografia */
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Layout do app */
+  --spacing-sidebar: 208px;
+  --spacing-topbar: 64px;
+
+  /* Animações de modal */
   --animate-modal-enter: modal-enter 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   --animate-modal-exit: modal-exit 0.25s cubic-bezier(0.4, 0, 1, 1) forwards;
   --animate-overlay-fade: overlay-fade 0.25s ease-out forwards;
@@ -50,3 +126,57 @@
     }
   }
 }
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background-color: var(--color-page);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-sage);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-sage-fill-2);
+    color: var(--color-sage-deep);
+  }
+}
+
+/* Números em tabelas e métricas não devem dançar */
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Barra de rolagem discreta nas áreas de conteúdo */
+@utility scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+
+  &::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background-color: var(--color-line-strong);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: content-box;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+

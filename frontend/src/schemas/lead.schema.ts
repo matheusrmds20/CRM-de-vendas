@@ -1,27 +1,40 @@
-﻿import { z } from 'zod';
+import { z } from 'zod';
+import { LEAD_STATUSES } from '../constants/lead-status';
+import type { LeadStatusApi } from '../services/leads.service';
 
-export const leadStatusEnum = z.enum([
-  'Novo',
-  'Em Contato',
-  'Qualificado',
-  'Negociação',
-  'Ganho',
-  'Perdido'
-]);
+export const leadStatusEnum = z.enum(LEAD_STATUSES);
 
 export type LeadStatus = z.infer<typeof leadStatusEnum>;
 
-export const leadSchema = z.object({
-  id: z.string().optional(),
-  name: z.string().min(2, 'O nome do lead é obrigatório'),
-  role: z.string().min(2, 'O cargo é obrigatório'),
-  company: z.string().min(2, 'A empresa é obrigatória'),
-  status: leadStatusEnum,
-  date: z.string().min(1, 'A data inicial é obrigatória'),
-  targetDate: z.string().optional(),
-});
+/**
+ * As seis etapas exibidas na interface são mapeadas para as quatro aceitas
+ * pela API.  guarda a etapa escolhida quando ela não tem
+ * representação própria no backend (Qualificado/Negociação -> contacted),
+ * para que o rótulo não regrida ao recarregar a lista.
+ */
+export const statusToApi: Record<LeadStatus, LeadStatusApi> = {
+  Novo: 'new',
+  'Em Contato': 'contacted',
+  Qualificado: 'contacted',
+  Negociação: 'contacted',
+  Ganho: 'won',
+  Perdido: 'lost',
+};
 
-export type LeadFormData = z.infer<typeof leadSchema>;
+export const apiToStatus: Record<LeadStatusApi, LeadStatus> = {
+  new: 'Novo',
+  contacted: 'Em Contato',
+  won: 'Ganho',
+  lost: 'Perdido',
+};
+
+export function resolveLeadStatus(
+  apiStatus: LeadStatusApi,
+  statusExibido?: LeadStatus | null,
+): LeadStatus {
+  if (statusExibido && statusToApi[statusExibido] === apiStatus) return statusExibido;
+  return apiToStatus[apiStatus] ?? 'Novo';
+}
 
 export const leadCreateSchema = z.object({
   name: z.string().min(3, 'O nome deve ter pelo menos 3 caracteres').max(100, 'O nome deve ter no máximo 100 caracteres'),
@@ -31,25 +44,23 @@ export const leadCreateSchema = z.object({
   subject: z.string().min(3, 'O assunto deve ter pelo menos 3 caracteres').max(100, 'O assunto deve ter no máximo 100 caracteres'),
   description: z.string().max(500, 'A descrição deve ter no máximo 500 caracteres').optional(),
   estimatedValue: z.number().min(0, 'O valor estimado não pode ser negativo'),
-  status: z.enum(['new', 'contacted', 'won', 'lost']),
+  status: leadStatusEnum,
 });
 
 export type LeadCreateFormData = z.infer<typeof leadCreateSchema>;
 
-export interface LeadItem {
-  id: string;
-  name: string;
-  role: string;
-  company: string;
-  status: LeadStatus;
-  date: string;
-  targetDate?: string;
-  
-  createdDate: number;
-  
-  email?: string;
-  phone?: string;
-  subject?: string;
-  description?: string;
-  estimatedValue?: number;
-}
+export const activityFormSchema = z.object({
+  activityType: z.enum(['call', 'meeting', 'email', 'whatsapp', 'other']),
+  description: z.string().trim().min(3, 'Descreva a atividade em pelo menos 3 caracteres').max(500, 'A descrição deve ter no máximo 500 caracteres'),
+  doneAt: z.string().min(1, 'Informe a data em que a atividade foi realizada'),
+});
+
+export type ActivityFormInput = z.infer<typeof activityFormSchema>;
+
+export const proposalFormSchema = z.object({
+  value: z.number({ error: 'Informe o valor da proposta' }).min(0, 'O valor não pode ser negativo'),
+  status: z.enum(['pending', 'accepted', 'rejected']),
+  sentAt: z.string().min(1, 'Informe a data de envio'),
+});
+
+export type ProposalFormInput = z.infer<typeof proposalFormSchema>;

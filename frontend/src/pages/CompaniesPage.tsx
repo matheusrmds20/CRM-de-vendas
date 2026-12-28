@@ -1,98 +1,231 @@
-import React, { useState, useEffect } from 'react';
-import { CompanyCardDetailed } from '../components/companies/CompanyCardDetailed';
-import { type CompanyItem } from '../schemas/company.schema';
-import { companiesService } from '../services/companies.service';
-import { getApiErrorStatus } from '../services/apiError';
-import { Filter, Loader2 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Filter, RefreshCw, Tags } from 'lucide-react';
+import { PageHeader } from '../components/ui/PageHeader';
+import { FilterBar, SearchInput, SelectFilter, ClearFilters } from '../components/ui/FilterBar';
+import { EmptyState, ErrorState, LoadingState } from '../components/ui/Feedback';
+import { CompaniesTable } from '../components/companies/CompaniesTable';
+import { CompanyReadPanel } from '../components/companies/CompanyReadPanel';
+import { useCompanyDirectory } from '../components/companies/useCompanyDirectory';
+import { companiesService, type CompanyApiResponse } from '../services/companies.service';
+import { getApiErrorMessage, getApiErrorStatus } from '../services/apiError';
+
+const PAGE_SIZE = 10;
 
 export const CompaniesPage: React.FC = () => {
-  const [companies, setCompanies] = useState<CompanyItem[]>([]);
+  const navigate = useNavigate();
+  const directory = useCompanyDirectory();
+
+  const [companies, setCompanies] = useState<CompanyApiResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
   useEffect(() => {
-    const fetchCompanies = async () => {
-      try {
-        setIsLoading(true);
-        setError(null);
-        const data = await companiesService.getAll();
-        const mapped: CompanyItem[] = data.map((c, index) => {
-          const iconTypes: Array<CompanyItem['iconType']> = ['tree', 'gear', 'novo', 'textil', 'tech', 'building'];
-          return {
-            id: c.id.toString(),
-            name: c.name,
-            sector: c.cnpj || 'Geral',
-            lastActivity: new Date(c.created_at).toLocaleDateString('pt-BR'),
-            mainContact: 'Responsável',
-            status: 'Ativo',
-            description: `CNPJ: ${c.cnpj}`,
-            iconType: iconTypes[index % iconTypes.length],
-            isLinkedToUser: true,
-          };
-        });
-        setCompanies(mapped);
-      } catch (err) {
-        console.error('Erro ao buscar empresas:', err);
-        setError(getApiErrorStatus(err) === 403
-          ? 'Você não tem permissão para visualizar as empresas.'
-          : 'Não foi possível carregar as empresas. Tente novamente.');
-      } finally {
-        setIsLoading(false);
-      }
-    };
+    let isMounted = true;
+    setIsLoading(true);
+    setError(null);
 
-    fetchCompanies();
-  }, []);
+    companiesService
+      .getAll()
+      .then((data) => {
+        if (!isMounted) return;
+        setCompanies(data);
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        setError(
+          getApiErrorStatus(err) === 403
+            ? 'Você não tem permissão para visualizar as empresas.'
+            : getApiErrorMessage(err, 'Não foi possível carregar as empresas. Tente novamente.'),
+        );
+      })
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [reloadToken]);
+
+  const handleRefresh = useCallback(() => {
+    setReloadToken((token) => token + 1);
+    directory.reload();
+  }, [directory]);
+
+  const hasFilters = search.trim() !== '' || statusFilter !== 'all';
+
+  const filteredCompanies = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const onlyDigits = term.replace(/\D/g, '');
+    return companies.filter((company) => {
+      if (statusFilter === 'active' && !company.is_active) return false;
+      if (statusFilter === 'inactive' && company.is_active) return false;
+      if (!term) return true;
+
+      const byName = company.name.toLowerCase().includes(term);
+      const cnpjDigits = company.cnpj.replace(/\D/g, '');
+      const byCnpj = onlyDigits.length > 0 ? cnpjDigits.includes(onlyDigits) : cnpjDigits.includes(term);
+      return byName || byCnpj;
+    });
+  }, [companies, search, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredCompanies.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const visibleCompanies = useMemo(
+    () => filteredCompanies.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filteredCompanies, currentPage],
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter]);
+
+  // Mantém uma seleção válida: quando a empresa selecionada some do filtro/página,
+  // seleciona a primeira visível (comportamento de leitura).
+  useEffect(() => {
+    if (filteredCompanies.length === 0) {
+      setSelectedId(null);
+      return;
+    }
+    const stillVisible = selectedId !== null && filteredCompanies.some((company) => company.id === selectedId);
+    if (!stillVisible) setSelectedId(filteredCompanies[0].id);
+  }, [filteredCompanies, selectedId]);
+
+  const selectedIndex = filteredCompanies.findIndex((company) => company.id === selectedId);
+  const selectedCompany = selectedIndex >= 0 ? filteredCompanies[selectedIndex] : null;
+
+  const rangeStart = (currentPage - 1) * PAGE_SIZE;
+  const rangeLabel =
+    filteredCompanies.length === 0
+      ? 'Nenhuma empresa'
+      : `${rangeStart + 1}–${Math.min(rangeStart + PAGE_SIZE, filteredCompanies.length)} de ${filteredCompanies.length}`;
+
+  const handleClearFilters = () => {
+    setSearch('');
+    setStatusFilter('all');
+  };
+
+  const goToCompany = (offset: number) => {
+    const next = filteredCompanies[selectedIndex + offset];
+    if (!next) return;
+    setSelectedId(next.id);
+    // Acompanha a página para que o painel e a linha selecionada fiquem visíveis.
+    const nextPage = Math.floor((selectedIndex + offset) / PAGE_SIZE) + 1;
+    if (nextPage !== currentPage) setPage(nextPage);
+  };
+
+  const activeCount = companies.filter((company) => company.is_active).length;
 
   return (
-    <>
-        <main className="p-8 sm:p-10 space-y-8 max-w-7xl">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-3xl font-bold text-[#3B2317] tracking-tight">
-                Empresas
-              </h2>
-            </div>
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-5">
+      <PageHeader
+        title="Empresas"
+        meta={`${companies.length} ${companies.length === 1 ? 'empresa vinculada' : 'empresas vinculadas'}`}
+        actions={
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={isLoading}
+            className="flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:border-line-hover hover:text-ink disabled:opacity-50"
+          >
+            <RefreshCw className={isLoading ? 'size-4 animate-spin text-ink-3' : 'size-4 text-ink-3'} aria-hidden />
+            Atualizar
+          </button>
+        }
+      />
 
-            <button
-              title="Filtrar Empresas"
-              className="p-2.5 text-[#5A4B42] hover:text-[#3B2317] hover:bg-[#EFE8DC] rounded-xl border border-[#DFD6C7] transition-all cursor-pointer"
-            >
-              <Filter className="w-5 h-5" />
-            </button>
-          </div>
+      <FilterBar>
+        <SearchInput
+          value={search}
+          onValueChange={setSearch}
+          placeholder="Pesquisar por nome ou CNPJ"
+          className="w-[240px] shrink-0"
+          label="Pesquisar empresas por nome ou CNPJ"
+        />
+        <SelectFilter
+          label="Filtrar por status"
+          value={statusFilter}
+          onValueChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'Todos os status' },
+            { value: 'active', label: 'Ativos' },
+            { value: 'inactive', label: 'Inativos' },
+          ]}
+          icon={<Filter className="size-3.5" aria-hidden />}
+          className="w-[168px] shrink-0"
+        />
+        <span className="tabular ml-1 text-[13px] text-ink-3">
+          {search.trim() !== '' || statusFilter !== 'all'
+            ? `${filteredCompanies.length} de ${companies.length} ${companies.length === 1 ? 'empresa' : 'empresas'}`
+            : `${activeCount} ${activeCount === 1 ? 'ativa' : 'ativas'}`}
+        </span>
+        <ClearFilters onClick={handleClearFilters} visible={hasFilters} />
+      </FilterBar>
 
-          {/* Grid de Cards de Empresas do Usuário */}
-          {isLoading ? (
-            <div className="flex flex-col items-center justify-center py-20 bg-[#EFE8DC]/50 rounded-3xl border border-[#DFD6C7]">
-              <Loader2 className="w-8 h-8 text-[#BA5827] animate-spin mb-2" />
-              <p className="text-[#685A52] text-sm">Carregando empresas...</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {companies.map((company) => (
-                <CompanyCardDetailed
-                  key={company.id}
-                  company={company}
-                  isAdmin={false}
-                />
-              ))}
-            </div>
-          )}
+      {error ? (
+        <ErrorState message={error} onRetry={handleRefresh} />
+      ) : isLoading ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-line bg-surface">
+          <LoadingState message="Carregando empresas..." />
+        </div>
+      ) : companies.length === 0 ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-line bg-surface">
+          <EmptyState title="Nenhuma empresa cadastrada." />
+        </div>
+      ) : filteredCompanies.length === 0 ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-line bg-surface">
+          <EmptyState
+            title="Nenhuma empresa encontrada com estes filtros."
+            action={
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="flex h-7 items-center gap-1 rounded-md border border-line-strong bg-surface px-2 text-[13px] font-medium text-ink-2 hover:border-line-hover hover:text-ink"
+              >
+                <Tags className="size-3.5" aria-hidden />
+                Limpar filtros
+              </button>
+            }
+          />
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 items-start gap-4">
+          <CompaniesTable
+            className="max-h-full"
+            companies={visibleCompanies}
+            selectedId={selectedId}
+            onSelect={(company) => setSelectedId(company.id)}
+            total={filteredCompanies.length}
+            page={currentPage}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            rangeLabel={rangeLabel}
+          />
 
-          {!isLoading && !error && companies.length === 0 && (
-            <div className="text-center py-16 bg-[#EFE8DC]/50 rounded-3xl border border-[#DFD6C7]">
-              <p className="text-[#7D7068] text-sm">Nenhuma empresa encontrada.</p>
-            </div>
-          )}
-
-          {error && (
-            <div className="text-center py-16 bg-[#EFE8DC]/50 rounded-3xl border border-[#DFD6C7]">
-              <p className="text-[#B75828] text-sm font-semibold">{error}</p>
-            </div>
-          )}
-        </main>
-
-    </>
+          {selectedCompany ? (
+            <CompanyReadPanel
+              className="max-h-full"
+              company={selectedCompany}
+              leads={directory.leadsByCompany.get(selectedCompany.id) ?? []}
+              activities={directory.activitiesByCompany.get(selectedCompany.id) ?? []}
+              isLoadingLeads={directory.isLoading}
+              leadsError={directory.leadsError}
+              canGoPrevious={selectedIndex > 0}
+              canGoNext={selectedIndex < filteredCompanies.length - 1}
+              onPrevious={() => goToCompany(-1)}
+              onNext={() => goToCompany(1)}
+              onOpenLead={(leadId) => navigate('/leads', { state: { leadId } })}
+            />
+          ) : null}
+        </div>
+      )}
+    </div>
   );
 };

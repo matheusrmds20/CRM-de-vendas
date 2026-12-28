@@ -1,159 +1,234 @@
-import React, { useState, useEffect } from 'react';
-import { LeadCard, type Lead } from '../components/dashboard/LeadCard';
-import { CompanyCard, type Company } from '../components/dashboard/CompanyCard';
-import { LeadDetailModal } from '../components/leads/LeadDetailModal';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Calendar, RefreshCw, User } from 'lucide-react';
+import { SelectFilter } from '../components/ui/FilterBar';
+import { ErrorState, LoadingState } from '../components/ui/Feedback';
+import { KpiStrip } from '../components/dashboard/KpiStrip';
+import { DailyLeadsChart } from '../components/dashboard/DashboardChart';
+import { DashboardFunnel } from '../components/dashboard/DashboardFunnel';
+import { RecentLeadsTable } from '../components/dashboard/RecentLeadsTable';
+import { buildDashboardMetrics, PERIOD_OPTIONS, periodStart, type PeriodKey } from '../components/dashboard/dashboard-data';
+import { useLeadDirectory } from '../components/leads/useLeadDirectory';
+import { apiToStatus } from '../schemas/lead.schema';
 import { leadsService } from '../services/leads.service';
-import { companiesService } from '../services/companies.service';
-import { getApiErrorStatus } from '../services/apiError';
-import { Loader2 } from 'lucide-react';
+import { proposalsService, type ProposalApiResponse } from '../services/proposals.service';
+import { activitiesService, type ActivityApiResponse } from '../services/activities.service';
+import { getApiErrorStatus, getApiErrorMessage } from '../services/apiError';
+import { leadDisplayStatus, type LeadRecord } from '../components/leads/lead-types';
 
-const statusApiToFrontend: Record<string, 'Novo' | 'Em Contato' | 'Ganho' | 'Perdido'> = {
-  new: 'Novo',
-  contacted: 'Em Contato',
-  won: 'Ganho',
-  lost: 'Perdido',
-};
+const RECENT_LIMIT = 8;
+const PROPOSAL_CONCURRENCY = 6;
+
+/** Carrega propostas e atividades de cada lead com concorrência limitada. */
+async function loadPerLead<T>(
+  leadIds: number[],
+  loader: (leadId: number) => Promise<T[]>,
+): Promise<Map<number, T[]>> {
+  const result = new Map<number, T[]>();
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < leadIds.length) {
+      const index = cursor;
+      cursor += 1;
+      const leadId = leadIds[index];
+      try {
+        result.set(leadId, await loader(leadId));
+      } catch {
+        result.set(leadId, []);
+      }
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(PROPOSAL_CONCURRENCY, leadIds.length) }, () => worker()),
+  );
+  return result;
+}
 
 export const DashboardPage: React.FC = () => {
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [companies, setCompanies] = useState<Company[]>([]);
+  const navigate = useNavigate();
+  const directory = useLeadDirectory();
+
+  const [leads, setLeads] = useState<LeadRecord[]>([]);
+  const [proposalsByLead, setProposalsByLead] = useState<Map<number, ProposalApiResponse[]>>(new Map());
+  const [activitiesByLead, setActivitiesByLead] = useState<Map<number, ActivityApiResponse[]>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
-  const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [period, setPeriod] = useState<PeriodKey>('30d');
+  const [ownerFilter, setOwnerFilter] = useState('all');
+
+  const ownerOptions = useMemo(() => {
+    const ids = new Set<number>();
+    leads.forEach((lead) => {
+      if (lead.user_id !== null) ids.add(lead.user_id);
+    });
+    return [
+      { value: 'all', label: 'Todas as carteiras' },
+      ...Array.from(ids).map((id) => ({
+        value: String(id),
+        label: directory.userName(id) ?? `Usuário #${id}`,
+      })),
+    ];
+  }, [leads, directory]);
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setIsLoading(true);
-        setError(null);
-        const [leadsData, companiesData] = await Promise.all([
-          leadsService.getAll().catch(() => []),
-          companiesService.getAll().catch(() => []),
+    let isMounted = true;
+    setIsLoading(true);
+    setError(null);
+
+    leadsService
+      .getAll()
+      .then(async (data) => {
+        const records: LeadRecord[] = data.map((lead) => ({
+          ...lead,
+          user_id: lead.user_id ?? null,
+          statusExibido: apiToStatus[lead.status] ?? 'Novo',
+        }));
+        if (!isMounted) return;
+
+        const recentIds = [...records]
+          .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+          .slice(0, RECENT_LIMIT * 3)
+          .map((lead) => lead.id);
+
+        const [propMap, actMap] = await Promise.all([
+          loadPerLead(recentIds, (id) => proposalsService.getByLeadId(id)),
+          loadPerLead(recentIds, (id) => activitiesService.getByLeadId(id)),
         ]);
+        if (!isMounted) return;
 
-        const mappedLeads: Lead[] = leadsData.slice(0, 3).map((l) => ({
-          id: l.id.toString(),
-          name: l.name,
-          role: l.subject || 'Cliente Potencial',
-          company: l.description || (l.company_id ? `Empresa #${l.company_id}` : 'Sem Empresa'),
-          status: statusApiToFrontend[l.status] || 'Novo',
-          date: new Date(l.created_at).toLocaleDateString('pt-BR', { month: 'short', day: 'numeric' }),
-          createdDate: new Date(l.created_at).getTime(),
-          email: l.email,
-          phone: l.phone || undefined,
-          subject: l.subject,
-          description: l.description || undefined,
-          estimatedValue: l.estimated_value ?? undefined,
-        }));
+        setLeads(records);
+        setProposalsByLead(propMap);
+        setActivitiesByLead(actMap);
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        setError(
+          getApiErrorStatus(err) === 403
+            ? 'Você não tem permissão para visualizar o dashboard.'
+            : getApiErrorMessage(err, 'Não foi possível carregar o dashboard. Tente novamente.'),
+        );
+      })
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
+      });
 
-        const iconTypes: Array<Company['iconType']> = ['tree', 'gear', 'novo', 'building'];
-        const mappedCompanies: Company[] = companiesData.slice(0, 4).map((c, index) => ({
-          id: c.id.toString(),
-          name: c.name,
-          iconType: iconTypes[index % iconTypes.length],
-        }));
-
-        setLeads(mappedLeads);
-        setCompanies(mappedCompanies);
-      } catch (err) {
-        console.error('Erro ao carregar dados do dashboard:', err);
-        setError(getApiErrorStatus(err) === 403
-          ? 'Você não tem permissão para visualizar estes dados.'
-          : 'Não foi possível carregar o dashboard. Tente novamente.');
-      } finally {
-        setIsLoading(false);
-      }
+    return () => {
+      isMounted = false;
     };
+  }, [reloadToken]);
 
-    fetchData();
-  }, []);
+  const handleRefresh = useCallback(() => setReloadToken((token) => token + 1), []);
+
+  const companyName = useCallback(
+    (companyId: number | null) =>
+      directory.companyById(companyId)?.name ?? (companyId === null ? 'Sem empresa' : `Empresa #${companyId}`),
+    [directory],
+  );
+
+  const ownerName = useCallback(
+    (userId: number | null) => directory.userName(userId) ?? (userId === null ? 'Não atribuído' : `Usuário #${userId}`),
+    [directory],
+  );
+
+  /** Leads do período (criação) e da carteira selecionada. */
+  const periodLeads = useMemo(() => {
+    const start = periodStart(period);
+    return leads.filter((lead) => {
+      if (period !== 'all' && start && new Date(lead.created_at) < start) return false;
+      if (ownerFilter !== 'all' && String(lead.user_id) !== ownerFilter) return false;
+      return true;
+    });
+  }, [leads, period, ownerFilter]);
+
+  const metrics = useMemo(
+    () => buildDashboardMetrics(periodLeads, proposalsByLead, activitiesByLead, directory.companies),
+    [periodLeads, proposalsByLead, activitiesByLead, directory.companies],
+  );
+
+  const ownerLabel = ownerFilter === 'all' ? 'Todas as carteiras' : ownerName(Number(ownerFilter));
+
   return (
-    <>
-        <main className="p-8 sm:p-10 space-y-10 max-w-7xl">
-          {error && (
-            <div className="bg-[#EFE8DC]/50 rounded-3xl border border-[#DFD6C7] p-6 text-center">
-              <p className="text-[#B75828] text-sm font-semibold">{error}</p>
-            </div>
-          )}
-          <section>
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="text-xl font-bold text-[#3B2317]">Leads recentes</h3>
-            </div>
-            {isLoading ? (
-              <div className="flex items-center justify-center py-12 bg-[#EFE8DC]/50 rounded-3xl">
-                <Loader2 className="w-6 h-6 text-[#BA5827] animate-spin" />
-              </div>
-            ) : leads.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {leads.map((lead) => (
-                  <LeadCard
-                    key={lead.id}
-                    lead={lead}
-                    onClick={(clickedLead) => {
-                      setSelectedLead(clickedLead);
-                      setIsLeadModalOpen(true);
-                    }}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="py-8 text-center text-sm text-[#7D7068] bg-[#EFE8DC]/40 rounded-2xl">
-                Nenhum lead recente cadastrado.
-              </div>
-            )}
-          </section>
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-5">
+      {/* Cabeçalho + filtros */}
+      <div className="flex h-11 shrink-0 items-center justify-between gap-4">
+        <div className="flex min-w-0 items-baseline gap-3">
+          <h1 className="truncate text-[20px] font-semibold leading-7 text-ink">Dashboard</h1>
+          <span className="shrink-0 text-[13px] text-ink-3">Responsável: {ownerLabel}</span>
+        </div>
 
-          {/* Seção Linked Companies & Funil */}
-          <section>
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="text-xl font-bold text-[#3B2317]">Empresas vinculadas</h3>
-            
-              {/* Funil visual decorativo estilizado */}
-              <div className="flex items-center gap-2">
-                <div className="flex flex-col items-center gap-0.5">
-                  <div className="w-12 h-2 bg-[#98AE9D] rounded-t-sm" />
-                  <div className="w-9 h-2 bg-[#B75828]" />
-                  <div className="w-6 h-2 bg-[#CD8463]" />
-                  <div className="w-3 h-2 bg-[#E3DBD0] rounded-b-sm" />
-                </div>
-              </div>
-            </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <SelectFilter
+            label="Filtrar por carteira"
+            value={ownerFilter}
+            onValueChange={setOwnerFilter}
+            options={ownerOptions}
+            icon={<User className="size-3.5" aria-hidden />}
+            className="w-[190px]"
+          />
+          <SelectFilter
+            label="Período"
+            value={period}
+            onValueChange={(value) => setPeriod(value as PeriodKey)}
+            options={PERIOD_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+            icon={<Calendar className="size-3.5" aria-hidden />}
+            className="w-[168px]"
+          />
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={isLoading}
+            className="flex h-9 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-50"
+          >
+            <RefreshCw className={isLoading ? 'size-4 animate-spin' : 'size-4'} aria-hidden />
+            Atualizar
+          </button>
+        </div>
+      </div>
 
-            {isLoading ? (
-              <div className="flex items-center justify-center py-12 bg-[#EFE8DC]/50 rounded-3xl">
-                <Loader2 className="w-6 h-6 text-[#BA5827] animate-spin" />
-              </div>
-            ) : companies.length > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 bg-[#EFE8DC]/60 p-6 rounded-3xl border border-[#DFD6C7]">
-                {companies.map((company) => (
-                  <CompanyCard key={company.id} company={company} />
-                ))}
-              </div>
-            ) : (
-              <div className="py-8 text-center text-sm text-[#7D7068] bg-[#EFE8DC]/40 rounded-2xl">
-                Nenhuma empresa associada cadastrada.
-              </div>
-            )}
-          </section>
-        </main>
+      {error ? (
+        <ErrorState message={error} onRetry={handleRefresh} />
+      ) : isLoading ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-line bg-surface">
+          <LoadingState message="Carregando dashboard..." />
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto scroll-thin">
+          <KpiStrip
+            totalLeads={metrics.totalLeads}
+            openLeads={metrics.openLeads}
+            openValue={metrics.openValue}
+            openAverage={metrics.openAverage}
+            pendingProposalsCount={metrics.pendingProposalsCount}
+            pendingProposalsLeads={metrics.pendingProposalsLeads}
+            pendingProposalsValue={metrics.pendingProposalsValue}
+            acceptedProposalsValue={metrics.acceptedProposalsValue}
+          />
 
-      {/* Modal de Detalhe do Lead */}
-      <LeadDetailModal
-        lead={selectedLead}
-        isOpen={isLeadModalOpen}
-        onClose={() => {
-          setIsLeadModalOpen(false);
-          setSelectedLead(null);
-        }}
-        onSaved={(updated) => {
-          setLeads((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
-        }}
-        onDeleted={(id) => {
-          setLeads((prev) => prev.filter((lead) => lead.id !== id));
-        }}
-      />
+          <div className="grid h-[300px] shrink-0 grid-cols-[660px_516px] gap-4">
+            <DailyLeadsChart buckets={metrics.chart.buckets} max={metrics.chart.max} />
+            <DashboardFunnel
+              funnel={metrics.funnel}
+              openLeads={metrics.openLeads}
+              results={metrics.results}
+              totalLeads={metrics.totalLeads}
+            />
+          </div>
 
-    </>
+          <RecentLeadsTable
+            leads={metrics.recentLeads}
+            companyName={companyName}
+            ownerName={ownerName}
+            linkedCompanies={metrics.linkedCompanies}
+            onSelect={(lead) => navigate('/leads', { state: { leadId: lead.id } })}
+          />
+        </div>
+      )}
+    </div>
   );
 };
+
+/** Mantém o tipo importado usado para o filtro de status quando chegarem leads filtrados. */
+export { leadDisplayStatus };

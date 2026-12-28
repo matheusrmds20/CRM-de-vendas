@@ -1,264 +1,415 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { CircleDot, Pencil, Plus, Trash2 } from 'lucide-react';
+import { PageHeader } from '../components/ui/PageHeader';
+import { Button } from '../components/ui/Button';
+import { FilterBar, SearchInput, SelectFilter, ClearFilters } from '../components/ui/FilterBar';
+import { EmptyState, ErrorState, InlineAlert, LoadingState } from '../components/ui/Feedback';
+import { TableFooter } from '../components/ui/Table';
+import { Pagination } from '../components/ui/Pagination';
+import { ConfirmDialog } from '../components/ui/Dialog';
+import { cn } from '../components/ui/cn';
 import { CompanyModal } from '../components/companies/CompanyModal';
-import { type CompanyItem, type CompanyFormData } from '../schemas/company.schema';
-import { companiesService } from '../services/companies.service';
-import { getApiErrorMessage } from '../services/apiError';
-import { Plus, Edit3, Trash2, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { formatCnpj, formatDate } from '../components/companies/company-format';
+import { companiesService, type CompanyApiResponse } from '../services/companies.service';
+import { getApiErrorMessage, getApiErrorStatus } from '../services/apiError';
+import type { CompanyFormInput } from '../schemas/company.schema';
+
+const PAGE_SIZE = 10;
+
+type StateFilter = 'all' | 'active' | 'inactive';
 
 export const AdminCompaniesPage: React.FC = () => {
-  const [companies, setCompanies] = useState<CompanyItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingCompany, setEditingCompany] = useState<CompanyItem | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const companiesPerPage = 10;
+  const [companies, setCompanies] = useState<CompanyApiResponse[]>([]);
+  const [isFetching, setIsFetching] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
-  const fetchCompanies = async () => {
-    try {
-      const data = await companiesService.getAll();
-      const mappedCompanies: CompanyItem[] = data.map((c, index) => {
-        const iconTypes: Array<CompanyItem['iconType']> = ['tree', 'gear', 'novo', 'textil', 'tech', 'building'];
-        return {
-          id: c.id.toString(),
-          name: c.name,
-          sector: c.cnpj || 'Geral',
-          lastActivity: new Date(c.created_at).toLocaleDateString('pt-BR'),
-          mainContact: 'Responsável',
-          status: 'Ativo',
-          description: `CNPJ: ${c.cnpj}`,
-          iconType: iconTypes[index % iconTypes.length],
-          isLinkedToUser: true,
-        };
-      });
-      setCompanies(mappedCompanies);
-      setCurrentPage(1);
-    } catch (err) {
-      console.error('Erro ao buscar empresas:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const [search, setSearch] = useState('');
+  const [stateFilter, setStateFilter] = useState<StateFilter>('all');
+  const [page, setPage] = useState(1);
+
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingCompany, setEditingCompany] = useState<CompanyApiResponse | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+
+  const [pendingDelete, setPendingDelete] = useState<CompanyApiResponse | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchCompanies();
-  }, []);
+    let isMounted = true;
+    setIsFetching(true);
+    setFetchError(null);
 
-  
-  
-  const totalPages = Math.max(1, Math.ceil(companies.length / companiesPerPage));
-  const effectivePage = Math.min(currentPage, totalPages);
-  const firstCompanyIndex = (effectivePage - 1) * companiesPerPage;
-  const visibleCompanies = companies.slice(firstCompanyIndex, firstCompanyIndex + companiesPerPage);
+    companiesService
+      .getAll()
+      .then((data) => {
+        if (isMounted) setCompanies(data);
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        setFetchError(
+          getApiErrorStatus(err) === 403
+            ? 'Você não tem permissão para gerenciar as empresas.'
+            : getApiErrorMessage(err, 'Não foi possível carregar as empresas. Tente novamente.'),
+        );
+      })
+      .finally(() => {
+        if (isMounted) setIsFetching(false);
+      });
 
-  const handleCreateNew = () => {
+    return () => {
+      isMounted = false;
+    };
+  }, [reloadToken]);
+
+  const handleRetry = useCallback(() => setReloadToken((token) => token + 1), []);
+
+  const hasFilters = search.trim() !== '' || stateFilter !== 'all';
+
+  const filteredCompanies = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const digits = term.replace(/\D/g, '');
+    return companies.filter((company) => {
+      if (stateFilter === 'active' && !company.is_active) return false;
+      if (stateFilter === 'inactive' && company.is_active) return false;
+      if (!term) return true;
+      const byName = company.name.toLowerCase().includes(term);
+      const cnpjDigits = company.cnpj.replace(/\D/g, '');
+      const byCnpj = digits.length > 0 ? cnpjDigits.includes(digits) : false;
+      return byName || byCnpj;
+    });
+  }, [companies, search, stateFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredCompanies.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const visibleCompanies = useMemo(
+    () => filteredCompanies.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filteredCompanies, currentPage],
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, stateFilter]);
+
+  const rangeStart = (currentPage - 1) * PAGE_SIZE;
+  const rangeLabel =
+    filteredCompanies.length === 0
+      ? 'Nenhuma empresa'
+      : `${rangeStart + 1}–${Math.min(rangeStart + PAGE_SIZE, filteredCompanies.length)} de ${filteredCompanies.length}`;
+
+  const handleOpenCreate = () => {
     setEditingCompany(null);
     setIsModalOpen(true);
+    setActionError(null);
   };
 
-  const handleEdit = (company: CompanyItem) => {
+  const handleOpenEdit = (company: CompanyApiResponse) => {
     setEditingCompany(company);
     setIsModalOpen(true);
+    setActionError(null);
   };
 
-  const handleDelete = async (id: string) => {
-    if (confirm('Tem certeza que deseja excluir esta empresa?')) {
-      try {
-        setIsLoading(true);
-        await companiesService.delete(Number(id));
-        setCompanies((prev) => prev.filter((c) => c.id !== id));
-      } catch (err) {
-        console.error('Erro ao deletar empresa:', err);
-        alert(getApiErrorMessage(err, 'Erro ao deletar empresa'));
-      }
-    }
+  const handleCloseModal = () => {
+    setIsModalOpen(false);
+    setEditingCompany(null);
   };
 
-  const handleSaveCompany = async (formData: CompanyFormData) => {
+  const handleSave = async (data: CompanyFormInput) => {
+    setActionError(null);
+    setActionSuccess(null);
     try {
       if (editingCompany) {
-        setIsLoading(true);
-        const cnpj = formData.cnpj?.trim() || '';
-        if (!cnpj) {
-          alert('Informe o CNPJ da empresa.');
-          return;
-        }
-        await companiesService.update(Number(editingCompany.id), {
-          name: formData.name,
-          cnpj,
+        const updated = await companiesService.update(editingCompany.id, {
+          name: data.name,
+          cnpj: data.cnpj,
         });
+        setCompanies((current) =>
+          current.map((company) => (company.id === updated.id ? updated : company)),
+        );
+        setActionSuccess(`Empresa "${updated.name}" atualizada.`);
       } else {
-        setIsLoading(true);
-        const cnpj = formData.cnpj?.trim() || '';
-        if (!cnpj) {
-          alert('Informe o CNPJ da empresa.');
-          return;
-        }
-        await companiesService.create({
-          name: formData.name,
-          cnpj,
-        });
+        const created = await companiesService.create({ name: data.name, cnpj: data.cnpj });
+        setCompanies((current) => [created, ...current]);
+        setActionSuccess(`Empresa "${created.name}" cadastrada.`);
+        setSearch('');
+        setStateFilter('all');
+        setPage(1);
       }
-      await fetchCompanies();
     } catch (err) {
-      console.error('Erro ao salvar empresa:', err);
-      alert(getApiErrorMessage(err, 'Erro ao salvar empresa'));
+      if (getApiErrorStatus(err) === 409) {
+        throw new Error('Já existe uma empresa cadastrada com este CNPJ.', { cause: err });
+      }
+      if (getApiErrorStatus(err) === 403) {
+        throw new Error('Você não tem permissão para salvar empresas.', { cause: err });
+      }
+      throw new Error(getApiErrorMessage(err, 'Não foi possível salvar a empresa.'), { cause: err });
     }
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setIsDeleting(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await companiesService.delete(pendingDelete.id);
+      setCompanies((current) => current.filter((company) => company.id !== pendingDelete.id));
+      setActionSuccess(`Empresa "${pendingDelete.name}" excluída.`);
+      if (selectedId === pendingDelete.id) setSelectedId(null);
+      setPendingDelete(null);
+    } catch (err) {
+      setPendingDelete(null);
+      setActionError(
+        getApiErrorStatus(err) === 400
+          ? getApiErrorMessage(
+              err,
+              'Não é possível excluir esta empresa: existem leads vinculados a ela.',
+            )
+          : getApiErrorStatus(err) === 403
+            ? 'Você não tem permissão para excluir empresas.'
+            : getApiErrorMessage(err, 'Não foi possível excluir a empresa.'),
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const clearFilters = () => {
+    setSearch('');
+    setStateFilter('all');
   };
 
   return (
-    <>
-        <main className="p-8 sm:p-10 space-y-6 max-w-7xl">
-          <div className="flex items-center justify-between">
-            <h2 className="text-3xl font-bold text-[#3B2317] tracking-tight">
-              Gestão de Empresas
-            </h2>
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-5">
+      <PageHeader
+        title="Gestão de Empresas"
+        meta={`${companies.length} ${companies.length === 1 ? 'empresa' : 'empresas'}`}
+        actions={
+          <Button variant="primary" icon={<Plus className="size-4" aria-hidden />} onClick={handleOpenCreate}>
+            Adicionar Nova Empresa
+          </Button>
+        }
+      />
 
-            <button
-              onClick={handleCreateNew}
-              className="flex items-center gap-2 px-5 py-2.5 bg-[#BA5827] hover:bg-[#A14A1E] active:scale-[0.99] text-white font-medium text-sm rounded-2xl shadow-md hover:shadow-lg transition-all cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Adicionar Nova Empresa</span>
-            </button>
-          </div>
+      <FilterBar>
+        <SearchInput
+          value={search}
+          onValueChange={setSearch}
+          placeholder="Pesquisar empresas..."
+          className="w-[244px] shrink-0"
+          label="Pesquisar empresas"
+        />
+        <SelectFilter
+          label="Filtrar por status"
+          value={stateFilter}
+          onValueChange={(value) => setStateFilter(value as StateFilter)}
+          options={[
+            { value: 'all', label: 'Todos os status' },
+            { value: 'active', label: 'Ativos' },
+            { value: 'inactive', label: 'Inativos' },
+          ]}
+          icon={<CircleDot className="size-3.5" aria-hidden />}
+          className="w-[180px] shrink-0"
+        />
+        <ClearFilters onClick={clearFilters} visible={hasFilters} className="ml-auto" />
+      </FilterBar>
 
-          {/* Tabela Customizada */}
-          <div className="w-full overflow-x-auto">
-            {isLoading ? (
-              <div className="flex flex-col items-center justify-center py-20 bg-[#EFE8DC]/50 rounded-3xl border border-[#DFD6C7]">
-                <Loader2 className="w-8 h-8 text-[#BA5827] animate-spin mb-2" />
-                <p className="text-[#685A52] text-sm">Carregando empresas...</p>
-              </div>
-            ) : (
-              <table className="w-full border-separate border-spacing-y-2.5 text-left">
-                {/* Cabeçalho */}
-                <thead>
-                  <tr className="bg-[#EFE8DC] text-[#48372F] text-sm font-semibold rounded-2xl">
-                    <th className="py-3.5 px-6 rounded-l-2xl">Empresa</th>
-                    <th className="py-3.5 px-6">CNPJ / Ramo</th>
-                    <th className="py-3.5 px-6">Criado em</th>
-                    <th className="py-3.5 px-6 text-center rounded-r-2xl">Ações</th>
+      {actionSuccess ? (
+        <InlineAlert tone="success" className="shrink-0">
+          {actionSuccess}
+        </InlineAlert>
+      ) : null}
+
+      {actionError ? (
+        <InlineAlert tone="danger" className="shrink-0">
+          {actionError}
+        </InlineAlert>
+      ) : null}
+
+      {fetchError ? (
+        <ErrorState message={fetchError} onRetry={handleRetry} />
+      ) : isFetching ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-line bg-surface">
+          <LoadingState message="Carregando empresas..." />
+        </div>
+      ) : (
+        <section
+          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface"
+          aria-label="Gestão de Empresas"
+        >
+          {filteredCompanies.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center">
+              <EmptyState
+                title={
+                  companies.length === 0
+                    ? 'Nenhuma empresa cadastrada. Clique em "Adicionar Nova Empresa" para começar.'
+                    : 'Nenhuma empresa encontrada com estes filtros.'
+                }
+                action={
+                  hasFilters ? (
+                    <Button size="sm" variant="outline" onClick={clearFilters}>
+                      Limpar filtros
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
+              <table className="w-full table-fixed border-collapse text-left">
+                <caption className="sr-only">Gestão de Empresas</caption>
+                <colgroup>
+                  <col style={{ width: '31%' }} />
+                  <col style={{ width: '27%' }} />
+                  <col style={{ width: '20%' }} />
+                  <col style={{ width: '22%' }} />
+                </colgroup>
+                <thead className="sticky top-0 z-10">
+                  <tr className="h-8 bg-surface-muted text-[12px] font-medium uppercase tracking-[0.04em] text-ink-3">
+                    <th scope="col" className="border-b border-line px-4 font-medium">
+                      Empresa
+                    </th>
+                    <th scope="col" className="border-b border-line px-2 font-medium">
+                      CNPJ / Ramo
+                    </th>
+                    <th scope="col" className="border-b border-line px-2 font-medium">
+                      Criado em
+                    </th>
+                    <th scope="col" className="border-b border-line pl-2 pr-4 text-right font-medium">
+                      Ações
+                    </th>
                   </tr>
                 </thead>
-
-                {/* Linhas de Empresas */}
                 <tbody>
-                  {visibleCompanies.map((company, index) => {
-                    const isTerracotta = (firstCompanyIndex + index) % 2 === 0;
-                    const rowClass = isTerracotta
-                      ? 'bg-[#B75828] text-white'
-                      : 'bg-[#98AE9D] text-[#222E24] font-medium';
-                    const actionIconClass = isTerracotta
-                      ? 'text-white/90 hover:text-white hover:bg-white/10'
-                      : 'text-[#222E24]/90 hover:text-[#222E24] hover:bg-black/5';
-
+                  {visibleCompanies.map((company) => {
+                    const isSelected = selectedId === company.id;
                     return (
                       <tr
                         key={company.id}
-                        className={`${rowClass} transition-transform hover:scale-[1.003] duration-150 shadow-sm`}
+                        onClick={() => setSelectedId(company.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            setSelectedId(company.id);
+                          }
+                        }}
+                        tabIndex={0}
+                        aria-selected={isSelected}
+                        className={cn(
+                          'group h-12 cursor-pointer border-b border-line last:border-b-0',
+                          isSelected ? 'bg-sage-fill' : 'hover:bg-surface-muted focus-visible:bg-surface-muted',
+                        )}
                       >
-                        {/* Empresa */}
-                        <td className="py-4 px-6 rounded-l-2xl font-semibold text-sm sm:text-base">
-                          {company.name}
+                        <td className="px-4">
+                          <span
+                            className={cn(
+                              'block truncate text-[14px] leading-5',
+                              isSelected ? 'font-semibold text-[#1F3325]' : 'font-medium text-ink',
+                            )}
+                            title={company.name}
+                          >
+                            {company.name}
+                          </span>
                         </td>
-
-                        {/* Ramo de Atividade */}
-                        <td className="py-4 px-6 text-sm">
-                          {company.sector}
+                        <td
+                          className={cn(
+                            'tabular truncate px-2 text-[13px]',
+                            isSelected ? 'text-[#40544A]' : 'text-ink-2',
+                          )}
+                        >
+                          {formatCnpj(company.cnpj)}
                         </td>
-
-                        {/* Última Atividade */}
-                        <td className="py-4 px-6 text-sm">
-                          {company.lastActivity}
+                        <td
+                          className={cn(
+                            'tabular whitespace-nowrap px-2 text-[13px]',
+                            isSelected ? 'text-[#40544A]' : 'text-ink-2',
+                          )}
+                        >
+                          {formatDate(company.created_at)}
                         </td>
-
-                        {/* Ações */}
-                        <td className="py-4 px-6 rounded-r-2xl text-center">
-                          <div className="flex items-center justify-center gap-2">
+                        <td className="px-4">
+                          <div
+                            className={cn(
+                              'flex items-center justify-end gap-1 transition-opacity',
+                              isSelected
+                                ? 'opacity-100'
+                                : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                            )}
+                          >
                             <button
-                              onClick={() => handleEdit(company)}
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                handleOpenEdit(company);
+                              }}
+                              aria-label={`Editar ${company.name}`}
                               title="Editar"
-                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${actionIconClass}`}
+                              className={cn(
+                                'flex size-7 items-center justify-center rounded-md text-ink-2 transition-colors',
+                                isSelected ? 'hover:bg-[#E4EBE3] hover:text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+                              )}
                             >
-                              <Edit3 className="w-5 h-5" />
+                              <Pencil className="size-4" aria-hidden />
                             </button>
                             <button
-                              onClick={() => handleDelete(company.id)}
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setPendingDelete(company);
+                              }}
+                              aria-label={`Excluir ${company.name}`}
                               title="Excluir"
-                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${actionIconClass}`}
+                              className={cn(
+                                'flex size-7 items-center justify-center rounded-md transition-colors',
+                                isSelected
+                                  ? 'text-ink-2 hover:bg-[#E4EBE3] hover:text-terra-deep'
+                                  : 'text-ink-3 hover:bg-surface-hover hover:text-terra-deep',
+                              )}
                             >
-                              <Trash2 className="w-5 h-5" />
+                              <Trash2 className="size-4" aria-hidden />
                             </button>
                           </div>
                         </td>
                       </tr>
                     );
                   })}
-                  {companies.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="py-10 text-center text-[#7D7068] bg-[#EFE8DC]/40 rounded-2xl">
-                        Nenhuma empresa cadastrada. Clique em "Adicionar Nova Empresa" para começar.
-                      </td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
-            )}
-          </div>
-
-          {/* Paginação */}
-          {totalPages > 1 && (
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-4 text-sm font-semibold text-[#685A52]">
-              <button
-                onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
-                disabled={effectivePage === 1}
-                aria-label="Página anterior"
-                className="flex items-center gap-1 rounded-xl border border-[#DFD6C7] bg-white px-3 py-2 transition-colors hover:bg-[#EFE8DC] disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <ChevronLeft className="h-4 w-4" />
-                <span className="hidden sm:inline">Anterior</span>
-              </button>
-
-              {Array.from({ length: totalPages }, (_, index) => index + 1).map((page) => (
-                <button
-                  key={page}
-                  onClick={() => setCurrentPage(page)}
-                  aria-label={`Ir para a página ${page}`}
-                  aria-current={effectivePage === page ? 'page' : undefined}
-                  className={`h-9 min-w-9 rounded-xl border px-3 transition-colors ${
-                    effectivePage === page
-                      ? 'border-[#BA5827] bg-[#BA5827] text-white shadow-sm'
-                      : 'border-[#DFD6C7] bg-white text-[#685A52] hover:bg-[#EFE8DC] hover:text-[#3B2317]'
-                  }`}
-                >
-                  {page}
-                </button>
-              ))}
-
-              <button
-                onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
-                disabled={effectivePage === totalPages}
-                aria-label="Próxima página"
-                className="flex items-center gap-1 rounded-xl border border-[#DFD6C7] bg-white px-3 py-2 transition-colors hover:bg-[#EFE8DC] disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <span className="hidden sm:inline">Próxima</span>
-                <ChevronRight className="h-4 w-4" />
-              </button>
             </div>
           )}
-        </main>
 
-      {/* Modal de CRUD */}
+          <TableFooter rangeLabel={rangeLabel} className="h-[52px]">
+            <Pagination page={currentPage} totalPages={totalPages} onPageChange={setPage} />
+          </TableFooter>
+        </section>
+      )}
+
       <CompanyModal
         isOpen={isModalOpen}
-        onClose={() => {
-          setIsModalOpen(false);
-          setEditingCompany(null);
-        }}
-        onSave={handleSaveCompany}
+        onClose={handleCloseModal}
+        onSave={handleSave}
         initialData={editingCompany}
       />
 
-    </>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Excluir empresa"
+        description={
+          pendingDelete ? (
+            <>
+              Excluir a empresa{' '}
+              <strong className="font-medium text-ink">{pendingDelete.name}</strong>? Só é possível
+              excluir empresas sem leads vinculados. Esta ação não pode ser desfeita.
+            </>
+          ) : null
+        }
+        confirmLabel="Excluir empresa"
+        isBusy={isDeleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
+    </div>
   );
 };

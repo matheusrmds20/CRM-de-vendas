@@ -4,7 +4,8 @@ function digitsOnly(value: string): string {
   return value.replace(/\D/g, '');
 }
 
-function isValidCnpj(value: string): boolean {
+/** Validação de dígitos verificadores do CNPJ (mesma regra do backend). */
+export function isValidCnpj(value: string): boolean {
   const cnpj = digitsOnly(value);
   if (cnpj.length !== 14) return false;
   if (/^(\d)\1{13}$/.test(cnpj)) return false;
@@ -25,34 +26,27 @@ function isValidCnpj(value: string): boolean {
   return checkDigit(13) === Number(cnpj[13]);
 }
 
-export const companySchema = z
-  .object({
-    id: z.string().optional(),
-    name: z.string().min(2, 'O nome da empresa é obrigatório'),
-    cnpj: z.string().optional(),
-    lastActivity: z.string().optional(),
-    mainContact: z.string().optional(),
-    status: z.enum(['Parceiro Ativo', 'Ativo', 'Pendente', 'Parceria']),
-    description: z.string().optional(),
-    iconType: z.enum(['tree', 'gear', 'novo', 'textil', 'tech', 'building']),
-    isLinkedToUser: z.boolean(),
-  })
-  .superRefine((data, ctx) => {
-    if (data.cnpj && data.cnpj.trim() !== '' && !isValidCnpj(data.cnpj)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'CNPJ inválido', path: ['cnpj'] });
-    }
-  });
-
-export type CompanyFormData = z.infer<typeof companySchema>;
-
-export interface CompanyItem {
-  id: string;
-  name: string;
-  sector: string;
-  lastActivity: string;
-  mainContact: string;
-  status: 'Parceiro Ativo' | 'Ativo' | 'Pendente' | 'Parceria';
-  description: string;
-  iconType: 'tree' | 'gear' | 'novo' | 'textil' | 'tech' | 'building';
-  isLinkedToUser: boolean;
+/** 12.345.678/0001-90 (parcial também funciona, para máscara ao digitar). */
+export function maskCnpj(value: string): string {
+  const digits = digitsOnly(value).slice(0, 14);
+  return digits
+    .replace(/^(\d{2})(\d)/, '$1.$2')
+    .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/\.(\d{3})(\d)/, '.$1/$2')
+    .replace(/(\d{4})(\d)/, '$1-$2');
 }
+
+export const companyFormSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(3, 'O nome da empresa deve ter pelo menos 3 caracteres')
+    .max(100, 'O nome deve ter no máximo 100 caracteres'),
+  cnpj: z
+    .string()
+    .trim()
+    .min(1, 'Informe o CNPJ da empresa')
+    .refine((value) => isValidCnpj(value), 'CNPJ inválido'),
+});
+
+export type CompanyFormInput = z.infer<typeof companyFormSchema>;
