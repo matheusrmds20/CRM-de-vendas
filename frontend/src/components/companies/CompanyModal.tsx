@@ -6,7 +6,13 @@ import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { InlineAlert } from '../ui/Feedback';
 import { cn } from '../ui/cn';
-import { companyFormSchema, maskCnpj, type CompanyFormInput } from '../../schemas/company.schema';
+import {
+  companyFormSchema,
+  maskCnpj,
+  COMPANY_STATUS_LABELS,
+  COMPANY_STATUS_VALUES,
+  type CompanyFormInput,
+} from '../../schemas/company.schema';
 import { formatCnpj } from './company-format';
 import { getApiErrorMessage } from '../../services/apiError';
 import type { CompanyApiResponse } from '../../services/companies.service';
@@ -33,7 +39,7 @@ const inputClass = (hasError: boolean) =>
 
 /**
  * Modal de criar/editar empresa (520px), com estado de erro no nome, máscara
- * de CNPJ e helper. Só envia `name` e `cnpj` — os únicos campos da API.
+ * de CNPJ e helper. Envia `name`, `cnpj`, `sector` e `status`.
  */
 export const CompanyModal: React.FC<CompanyModalProps> = ({
   isOpen,
@@ -53,7 +59,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
     formState: { errors },
   } = useForm<CompanyFormInput>({
     resolver: zodResolver(companyFormSchema),
-    defaultValues: { name: '', cnpj: '' },
+    defaultValues: { name: '', cnpj: '', sector: '', status: 'prospect' },
   });
 
   useEffect(() => {
@@ -62,6 +68,8 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
     reset({
       name: initialData?.name ?? '',
       cnpj: initialData ? formatCnpj(initialData.cnpj) : '',
+      sector: initialData?.sector ?? '',
+      status: initialData?.status ?? 'prospect',
     });
   }, [isOpen, initialData, reset]);
 
@@ -69,7 +77,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
     setApiError(null);
     setIsSaving(true);
     try {
-      await onSave({ name: data.name.trim(), cnpj: data.cnpj.trim() });
+      await onSave({ ...data, sector: (data.sector ?? '').trim() });
       onClose();
     } catch (error) {
       const message =
@@ -169,6 +177,50 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               Digite um CNPJ válido com ou sem pontuação.
             </p>
           )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="company-sector" className={labelClass}>
+              Setor
+            </label>
+            <input
+              id="company-sector"
+              type="text"
+              placeholder="Ex: Indústria"
+              aria-invalid={errors.sector ? true : undefined}
+              aria-describedby={errors.sector ? 'company-sector-error' : undefined}
+              className={inputClass(Boolean(errors.sector))}
+              {...register('sector')}
+            />
+            {errors.sector ? (
+              <p
+                id="company-sector-error"
+                className="mt-1.5 flex items-center gap-1 text-[12px] leading-4 text-terra-deep"
+                role="alert"
+              >
+                <AlertCircle className="size-3.5 shrink-0" aria-hidden />
+                {errors.sector.message}
+              </p>
+            ) : null}
+          </div>
+
+          <div>
+            <label htmlFor="company-status" className={labelClass}>
+              Status
+            </label>
+            <select
+              id="company-status"
+              className={cn(inputClass(Boolean(errors.status)), 'appearance-none pr-8')}
+              {...register('status')}
+            >
+              {COMPANY_STATUS_VALUES.map((value) => (
+                <option key={value} value={value}>
+                  {COMPANY_STATUS_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {apiError ? <InlineAlert tone="danger">{apiError}</InlineAlert> : null}

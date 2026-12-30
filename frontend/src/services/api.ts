@@ -7,6 +7,25 @@ export const api = axios.create({
   },
 });
 
+/**
+ * Handler global para 401 fora do login (token expirado/invalidado, usuario
+ * desativado, troca de senha etc.). O AuthProvider registra a callback que
+ * limpa a sessao e navega para /login pelo React Router — sem
+ * `window.location.reload()` (que travava a tela em "Carregando sua sessao"
+ * quando o backend estava fora do ar).
+ */
+type UnauthorizedHandler = () => void;
+
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+/** Registra o handler de 401. Retorna uma funcao para remover o registro. */
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): () => void {
+  unauthorizedHandler = handler;
+  return () => {
+    if (unauthorizedHandler === handler) unauthorizedHandler = null;
+  };
+}
+
 // Interceptor para injetar o Token JWT automaticamente em todas as requisições
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
@@ -22,13 +41,14 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
-      // Se não for rota de login que falhou, limpa o token armazenado
-      if (!error.config?.url?.includes('/auth/login')) {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        window.location.reload();
-      }
+    const isUnauthorized = error.response?.status === 401;
+    // O login respondendo 401 (credenciais erradas) não deve encerrar sessão.
+    const isLoginRequest = Boolean(error.config?.url?.includes('/auth/login'));
+
+    if (isUnauthorized && !isLoginRequest) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      unauthorizedHandler?.();
     }
     return Promise.reject(error);
   }

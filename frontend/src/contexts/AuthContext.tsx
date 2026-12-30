@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authService, type UserResponse } from '../services/auth.service';
+import { setUnauthorizedHandler } from '../services/api';
 import { AuthContext } from './auth-context';
 
 function readStoredUser(): UserResponse | null {
@@ -24,6 +25,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setUser(null);
     navigate('/login', { replace: true });
   }, [navigate]);
+
+  // 401 em qualquer requisicao (token expirado/invalidado): encerra a sessao e
+  // volta para o login pelo React Router, sem recarregar a pagina.
+  useEffect(() => setUnauthorizedHandler(logout), [logout]);
 
   const refreshUser = useCallback(async () => {
     try {

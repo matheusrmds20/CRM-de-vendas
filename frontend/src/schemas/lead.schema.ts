@@ -6,17 +6,12 @@ export const leadStatusEnum = z.enum(LEAD_STATUSES);
 
 export type LeadStatus = z.infer<typeof leadStatusEnum>;
 
-/**
- * As seis etapas exibidas na interface são mapeadas para as quatro aceitas
- * pela API.  guarda a etapa escolhida quando ela não tem
- * representação própria no backend (Qualificado/Negociação -> contacted),
- * para que o rótulo não regrida ao recarregar a lista.
- */
+/** Mapeamento 1:1 entre as seis etapas da interface e as seis do backend. */
 export const statusToApi: Record<LeadStatus, LeadStatusApi> = {
   Novo: 'new',
   'Em Contato': 'contacted',
-  Qualificado: 'contacted',
-  Negociação: 'contacted',
+  Qualificado: 'qualified',
+  Negociação: 'negotiation',
   Ganho: 'won',
   Perdido: 'lost',
 };
@@ -24,22 +19,22 @@ export const statusToApi: Record<LeadStatus, LeadStatusApi> = {
 export const apiToStatus: Record<LeadStatusApi, LeadStatus> = {
   new: 'Novo',
   contacted: 'Em Contato',
+  qualified: 'Qualificado',
+  negotiation: 'Negociação',
   won: 'Ganho',
   lost: 'Perdido',
 };
 
-export function resolveLeadStatus(
-  apiStatus: LeadStatusApi,
-  statusExibido?: LeadStatus | null,
-): LeadStatus {
-  if (statusExibido && statusToApi[statusExibido] === apiStatus) return statusExibido;
+export function resolveLeadStatus(apiStatus: LeadStatusApi): LeadStatus {
   return apiToStatus[apiStatus] ?? 'Novo';
 }
 
 export const leadCreateSchema = z.object({
   name: z.string().min(3, 'O nome deve ter pelo menos 3 caracteres').max(100, 'O nome deve ter no máximo 100 caracteres'),
   email: z.string().email('Informe um e-mail válido'),
-  phone: z.string().min(9, 'Informe um telefone válido').max(20, 'O telefone deve ter no máximo 20 caracteres'),
+  phone: z
+    .string()
+    .refine(isValidPhone, 'Informe um telefone válido (9 a 11 dígitos, com DDD)'),
   companyId: z.number().int().positive().optional(),
   subject: z.string().min(3, 'O assunto deve ter pelo menos 3 caracteres').max(100, 'O assunto deve ter no máximo 100 caracteres'),
   description: z.string().max(500, 'A descrição deve ter no máximo 500 caracteres').optional(),
@@ -48,6 +43,16 @@ export const leadCreateSchema = z.object({
 });
 
 export type LeadCreateFormData = z.infer<typeof leadCreateSchema>;
+
+/** Normaliza o telefone para dígitos (mesma regra do backend: 9–11 dígitos). */
+export function normalizePhone(value: string): string {
+  return value.replace(/\D/g, '');
+}
+
+export function isValidPhone(value: string): boolean {
+  const digits = normalizePhone(value);
+  return digits.length >= 9 && digits.length <= 11;
+}
 
 export const activityFormSchema = z.object({
   activityType: z.enum(['call', 'meeting', 'email', 'whatsapp', 'other']),

@@ -9,17 +9,16 @@ import { DashboardFunnel } from '../components/dashboard/DashboardFunnel';
 import { RecentLeadsTable } from '../components/dashboard/RecentLeadsTable';
 import { buildDashboardMetrics, PERIOD_OPTIONS, periodStart, type PeriodKey } from '../components/dashboard/dashboard-data';
 import { useLeadDirectory } from '../components/leads/useLeadDirectory';
-import { apiToStatus } from '../schemas/lead.schema';
 import { leadsService } from '../services/leads.service';
-import { proposalsService, type ProposalApiResponse } from '../services/proposals.service';
+import { proposalsService, type ProposalSummaryResponse } from '../services/proposals.service';
 import { activitiesService, type ActivityApiResponse } from '../services/activities.service';
 import { getApiErrorStatus, getApiErrorMessage } from '../services/apiError';
-import { leadDisplayStatus, type LeadRecord } from '../components/leads/lead-types';
+import type { LeadRecord } from '../components/leads/lead-types';
 
 const RECENT_LIMIT = 8;
 const PROPOSAL_CONCURRENCY = 6;
 
-/** Carrega propostas e atividades de cada lead com concorrência limitada. */
+/** Carrega atividades de cada lead com concorrência limitada. */
 async function loadPerLead<T>(
   leadIds: number[],
   loader: (leadId: number) => Promise<T[]>,
@@ -51,7 +50,7 @@ export const DashboardPage: React.FC = () => {
   const directory = useLeadDirectory();
 
   const [leads, setLeads] = useState<LeadRecord[]>([]);
-  const [proposalsByLead, setProposalsByLead] = useState<Map<number, ProposalApiResponse[]>>(new Map());
+  const [proposalSummary, setProposalSummary] = useState<ProposalSummaryResponse | null>(null);
   const [activitiesByLead, setActivitiesByLead] = useState<Map<number, ActivityApiResponse[]>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -78,13 +77,13 @@ export const DashboardPage: React.FC = () => {
     setIsLoading(true);
     setError(null);
 
-    leadsService
-      .getAll()
-      .then(async (data) => {
+    // Resumo global de propostas em 1 chamada (GET /proposals/summary),
+    // no lugar de N chamadas por lead usadas antes para os KPIs.
+    Promise.all([leadsService.getAll(), proposalsService.getSummary()])
+      .then(async ([data, summary]) => {
         const records: LeadRecord[] = data.map((lead) => ({
           ...lead,
           user_id: lead.user_id ?? null,
-          statusExibido: apiToStatus[lead.status] ?? 'Novo',
         }));
         if (!isMounted) return;
 
@@ -93,14 +92,11 @@ export const DashboardPage: React.FC = () => {
           .slice(0, RECENT_LIMIT * 3)
           .map((lead) => lead.id);
 
-        const [propMap, actMap] = await Promise.all([
-          loadPerLead(recentIds, (id) => proposalsService.getByLeadId(id)),
-          loadPerLead(recentIds, (id) => activitiesService.getByLeadId(id)),
-        ]);
+        const actMap = await loadPerLead(recentIds, (id) => activitiesService.getByLeadId(id));
         if (!isMounted) return;
 
         setLeads(records);
-        setProposalsByLead(propMap);
+        setProposalSummary(summary);
         setActivitiesByLead(actMap);
       })
       .catch((err) => {
@@ -144,8 +140,8 @@ export const DashboardPage: React.FC = () => {
   }, [leads, period, ownerFilter]);
 
   const metrics = useMemo(
-    () => buildDashboardMetrics(periodLeads, proposalsByLead, activitiesByLead, directory.companies),
-    [periodLeads, proposalsByLead, activitiesByLead, directory.companies],
+    () => buildDashboardMetrics(periodLeads, proposalSummary, activitiesByLead, directory.companies),
+    [periodLeads, proposalSummary, activitiesByLead, directory.companies],
   );
 
   const ownerLabel = ownerFilter === 'all' ? 'Todas as carteiras' : ownerName(Number(ownerFilter));
@@ -229,6 +225,3 @@ export const DashboardPage: React.FC = () => {
     </div>
   );
 };
-
-/** Mantém o tipo importado usado para o filtro de status quando chegarem leads filtrados. */
-export { leadDisplayStatus };

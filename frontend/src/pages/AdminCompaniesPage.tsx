@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CircleDot, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CircleDot, Filter, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Button } from '../components/ui/Button';
 import { FilterBar, SearchInput, SelectFilter, ClearFilters } from '../components/ui/FilterBar';
@@ -12,11 +12,18 @@ import { CompanyModal } from '../components/companies/CompanyModal';
 import { formatCnpj, formatDate } from '../components/companies/company-format';
 import { companiesService, type CompanyApiResponse } from '../services/companies.service';
 import { getApiErrorMessage, getApiErrorStatus } from '../services/apiError';
-import type { CompanyFormInput } from '../schemas/company.schema';
+import {
+  COMPANY_STATUS_LABELS,
+  COMPANY_STATUS_VALUES,
+  toSectorPayload,
+  type CompanyFormInput,
+} from '../schemas/company.schema';
 
 const PAGE_SIZE = 10;
 
 type StateFilter = 'all' | 'active' | 'inactive';
+
+const ALL = 'all';
 
 export const AdminCompaniesPage: React.FC = () => {
   const [companies, setCompanies] = useState<CompanyApiResponse[]>([]);
@@ -26,6 +33,8 @@ export const AdminCompaniesPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState<StateFilter>('all');
+  const [sectorFilter, setSectorFilter] = useState<string>(ALL);
+  const [companyStatusFilter, setCompanyStatusFilter] = useState<string>(ALL);
   const [page, setPage] = useState(1);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -42,8 +51,9 @@ export const AdminCompaniesPage: React.FC = () => {
     setIsFetching(true);
     setFetchError(null);
 
+    // status=all: a gestao mostra ativas e inativas; o filtro fino e local.
     companiesService
-      .getAll()
+      .list({ status: 'all' })
       .then((data) => {
         if (isMounted) setCompanies(data);
       })
@@ -66,7 +76,20 @@ export const AdminCompaniesPage: React.FC = () => {
 
   const handleRetry = useCallback(() => setReloadToken((token) => token + 1), []);
 
-  const hasFilters = search.trim() !== '' || stateFilter !== 'all';
+  const hasFilters =
+    search.trim() !== '' ||
+    stateFilter !== 'all' ||
+    sectorFilter !== ALL ||
+    companyStatusFilter !== ALL;
+
+  /** Setores disponiveis no combo (da propria lista carregada). */
+  const sectorOptions = useMemo(() => {
+    const unique = new Set<string>();
+    companies.forEach((company) => {
+      if (company.sector) unique.add(company.sector);
+    });
+    return [...unique].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [companies]);
 
   const filteredCompanies = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -74,13 +97,16 @@ export const AdminCompaniesPage: React.FC = () => {
     return companies.filter((company) => {
       if (stateFilter === 'active' && !company.is_active) return false;
       if (stateFilter === 'inactive' && company.is_active) return false;
+      if (sectorFilter !== ALL && (company.sector ?? '') !== sectorFilter) return false;
+      if (companyStatusFilter !== ALL && company.status !== companyStatusFilter) return false;
       if (!term) return true;
       const byName = company.name.toLowerCase().includes(term);
+      const bySector = (company.sector ?? '').toLowerCase().includes(term);
       const cnpjDigits = company.cnpj.replace(/\D/g, '');
       const byCnpj = digits.length > 0 ? cnpjDigits.includes(digits) : false;
-      return byName || byCnpj;
+      return byName || bySector || byCnpj;
     });
-  }, [companies, search, stateFilter]);
+  }, [companies, search, stateFilter, sectorFilter, companyStatusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCompanies.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -91,7 +117,7 @@ export const AdminCompaniesPage: React.FC = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [search, stateFilter]);
+  }, [search, stateFilter, sectorFilter, companyStatusFilter]);
 
   const rangeStart = (currentPage - 1) * PAGE_SIZE;
   const rangeLabel =
@@ -122,19 +148,28 @@ export const AdminCompaniesPage: React.FC = () => {
     try {
       if (editingCompany) {
         const updated = await companiesService.update(editingCompany.id, {
-          name: data.name,
-          cnpj: data.cnpj,
+          name: data.name.trim(),
+          cnpj: data.cnpj.trim(),
+          sector: toSectorPayload(data.sector),
+          status: data.status,
         });
         setCompanies((current) =>
           current.map((company) => (company.id === updated.id ? updated : company)),
         );
         setActionSuccess(`Empresa "${updated.name}" atualizada.`);
       } else {
-        const created = await companiesService.create({ name: data.name, cnpj: data.cnpj });
+        const created = await companiesService.create({
+          name: data.name.trim(),
+          cnpj: data.cnpj.trim(),
+          sector: toSectorPayload(data.sector),
+          status: data.status,
+        });
         setCompanies((current) => [created, ...current]);
         setActionSuccess(`Empresa "${created.name}" cadastrada.`);
         setSearch('');
         setStateFilter('all');
+        setSectorFilter(ALL);
+        setCompanyStatusFilter(ALL);
         setPage(1);
       }
     } catch (err) {
@@ -179,6 +214,8 @@ export const AdminCompaniesPage: React.FC = () => {
   const clearFilters = () => {
     setSearch('');
     setStateFilter('all');
+    setSectorFilter(ALL);
+    setCompanyStatusFilter(ALL);
   };
 
   return (
@@ -202,15 +239,37 @@ export const AdminCompaniesPage: React.FC = () => {
           label="Pesquisar empresas"
         />
         <SelectFilter
-          label="Filtrar por status"
+          label="Filtrar por setor"
+          value={sectorFilter}
+          onValueChange={setSectorFilter}
+          options={[
+            { value: ALL, label: 'Todos os setores' },
+            ...sectorOptions.map((sector) => ({ value: sector, label: sector })),
+          ]}
+          icon={<Tags className="size-3.5" aria-hidden />}
+          className="w-[176px] shrink-0 capitalize"
+        />
+        <SelectFilter
+          label="Filtrar por status comercial"
+          value={companyStatusFilter}
+          onValueChange={setCompanyStatusFilter}
+          options={[
+            { value: ALL, label: 'Todos os status' },
+            ...COMPANY_STATUS_VALUES.map((value) => ({ value, label: COMPANY_STATUS_LABELS[value] })),
+          ]}
+          icon={<CircleDot className="size-3.5" aria-hidden />}
+          className="w-[190px] shrink-0"
+        />
+        <SelectFilter
+          label="Filtrar por situação"
           value={stateFilter}
           onValueChange={(value) => setStateFilter(value as StateFilter)}
           options={[
-            { value: 'all', label: 'Todos os status' },
-            { value: 'active', label: 'Ativos' },
-            { value: 'inactive', label: 'Inativos' },
+            { value: 'all', label: 'Ativas e inativas' },
+            { value: 'active', label: 'Ativas' },
+            { value: 'inactive', label: 'Inativas' },
           ]}
-          icon={<CircleDot className="size-3.5" aria-hidden />}
+          icon={<Filter className="size-3.5" aria-hidden />}
           className="w-[180px] shrink-0"
         />
         <ClearFilters onClick={clearFilters} visible={hasFilters} className="ml-auto" />
@@ -315,11 +374,21 @@ export const AdminCompaniesPage: React.FC = () => {
                         </td>
                         <td
                           className={cn(
-                            'tabular truncate px-2 text-[13px]',
+                            'tabular px-2 text-[13px]',
                             isSelected ? 'text-[#40544A]' : 'text-ink-2',
                           )}
+                          title={
+                            company.sector
+                              ? `${formatCnpj(company.cnpj)} · ${company.sector}`
+                              : formatCnpj(company.cnpj)
+                          }
                         >
-                          {formatCnpj(company.cnpj)}
+                          <span className="block truncate">{formatCnpj(company.cnpj)}</span>
+                          {company.sector ? (
+                            <span className="block truncate text-[12px] text-ink-3 capitalize">
+                              {company.sector}
+                            </span>
+                          ) : null}
                         </td>
                         <td
                           className={cn(

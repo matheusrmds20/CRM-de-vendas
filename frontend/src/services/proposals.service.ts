@@ -26,7 +26,35 @@ export interface ProposalUpdatePayload {
   sent_at?: string | null;
 }
 
+export interface ProposalFilters {
+  status?: ProposalStatusApi;
+  lead_id?: number;
+  /** Data inicial (ISO) — compara com created_at ou sent_at (ver date_field). */
+  from?: string;
+  to?: string;
+  date_field?: 'created_at' | 'sent_at';
+  limit?: number;
+  offset?: number;
+}
+
+export interface ProposalSummaryResponse {
+  pending_count: number;
+  pending_leads: number;
+  pending_value: number;
+  accepted_value: number;
+}
+
 export const proposalsService = {
+  async getAll(filters: ProposalFilters = {}): Promise<ProposalApiResponse[]> {
+    const response = await api.get<ProposalApiResponse[]>('/proposals', { params: filters });
+    return response.data;
+  },
+  async getSummary(
+    filters: Pick<ProposalFilters, 'from' | 'to' | 'date_field'> = {},
+  ): Promise<ProposalSummaryResponse> {
+    const response = await api.get<ProposalSummaryResponse>('/proposals/summary', { params: filters });
+    return response.data;
+  },
   async create(payload: ProposalCreatePayload): Promise<ProposalApiResponse> {
     const response = await api.post<ProposalApiResponse>('/proposals/create', payload);
     return response.data;

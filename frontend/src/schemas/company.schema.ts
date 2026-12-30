@@ -36,6 +36,8 @@ export function maskCnpj(value: string): string {
     .replace(/(\d{4})(\d)/, '$1-$2');
 }
 
+export const COMPANY_STATUS_VALUES = ['prospect', 'active', 'negotiation', 'inactive', 'churned'] as const;
+
 export const companyFormSchema = z.object({
   name: z
     .string()
@@ -47,6 +49,26 @@ export const companyFormSchema = z.object({
     .trim()
     .min(1, 'Informe o CNPJ da empresa')
     .refine((value) => isValidCnpj(value), 'CNPJ inválido'),
+  sector: z
+    .string()
+    .trim()
+    .max(80, 'O setor deve ter no máximo 80 caracteres'),
+  status: z.enum(COMPANY_STATUS_VALUES),
 });
 
 export type CompanyFormInput = z.infer<typeof companyFormSchema>;
+
+/** Rótulos do status comercial da empresa (espelha StatusCompany do backend). */
+export const COMPANY_STATUS_LABELS: Record<CompanyFormInput['status'], string> = {
+  prospect: 'Prospecção',
+  active: 'Cliente ativo',
+  negotiation: 'Em negociação',
+  inactive: 'Inativo',
+  churned: 'Encerrado',
+};
+
+/** Setor vazio vira `null` na API (o backend normaliza para minúsculas). */
+export function toSectorPayload(sector: string): string | null {
+  const trimmed = sector.trim();
+  return trimmed ? trimmed : null;
+}

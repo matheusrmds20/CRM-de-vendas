@@ -9,7 +9,7 @@ import { LeadDetailPanel, type LeadTab } from '../components/leads/LeadDetailPan
 import { LeadCreateDialog } from '../components/leads/LeadCreateDialog';
 import { useLeadDirectory } from '../components/leads/useLeadDirectory';
 import { leadDisplayStatus, type LeadRecord } from '../components/leads/lead-types';
-import { apiToStatus, statusToApi, type LeadCreateFormData } from '../schemas/lead.schema';
+import { normalizePhone, statusToApi, type LeadCreateFormData } from '../schemas/lead.schema';
 import { leadsService } from '../services/leads.service';
 import { getApiErrorStatus, getApiErrorMessage } from '../services/apiError';
 import { LEAD_STATUSES } from '../constants/lead-status';
@@ -24,7 +24,6 @@ function toRecord(lead: Awaited<ReturnType<typeof leadsService.getAll>>[number])
   return {
     ...lead,
     user_id: lead.user_id ?? null,
-    statusExibido: apiToStatus[lead.status] ?? 'Novo',
   };
 }
 
@@ -182,7 +181,7 @@ export const LeadsPage: React.FC = () => {
       const created = await leadsService.create({
         name: data.name,
         email: data.email,
-        phone: data.phone,
+        phone: normalizePhone(data.phone),
         company_id: data.companyId ?? null,
         subject: data.subject,
         description: data.description || null,
@@ -192,7 +191,6 @@ export const LeadsPage: React.FC = () => {
       const record: LeadRecord = {
         ...created,
         user_id: created.user_id ?? null,
-        statusExibido: data.status,
       };
       setLeads((current) => [record, ...current]);
       setSearch('');
@@ -205,9 +203,9 @@ export const LeadsPage: React.FC = () => {
       setIsCreateOpen(false);
     } catch (err) {
       if (getApiErrorStatus(err) === 409) {
-        throw new Error('Já existe um lead cadastrado com este e-mail.');
+        throw new Error('Já existe um lead cadastrado com este e-mail.', { cause: err });
       }
-      throw new Error(getApiErrorMessage(err, 'Não foi possível criar o lead. Tente novamente.'));
+      throw new Error(getApiErrorMessage(err, 'Não foi possível criar o lead. Tente novamente.'), { cause: err });
     } finally {
       setIsCreating(false);
     }

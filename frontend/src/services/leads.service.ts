@@ -1,6 +1,6 @@
 import { api } from './api';
 
-export type LeadStatusApi = 'new' | 'contacted' | 'won' | 'lost';
+export type LeadStatusApi = 'new' | 'contacted' | 'qualified' | 'negotiation' | 'won' | 'lost';
 
 export interface LeadApiResponse {
   id: number;

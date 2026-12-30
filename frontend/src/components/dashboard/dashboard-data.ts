@@ -1,6 +1,6 @@
 import type { LeadRecord } from '../leads/lead-types';
 import { leadDisplayStatus } from '../leads/lead-types';
-import type { ProposalApiResponse } from '../../services/proposals.service';
+import type { ProposalSummaryResponse } from '../../services/proposals.service';
 import type { CompanyApiResponse } from '../../services/companies.service';
 import type { ActivityApiResponse } from '../../services/activities.service';
 import { CLOSED_STATUSES, FUNNEL_STAGE_STATUSES, type LeadStatus } from '../../constants/lead-status';
@@ -54,14 +54,12 @@ export function periodStart(key: PeriodKey, now = new Date()): Date | null {
 
 /**
  * Constrói as métricas do dashboard a partir dos leads (já filtrados pelo
- * período e pela carteira) e das propostas/atividades por lead.
- *
- * Só existem endpoints de propostas por lead, por isso o chamador precisa
- * carregar as propostas de cada lead do período e passá-las aqui.
+ * período e pela carteira), do resumo global de propostas (GET /proposals/summary)
+ * e das atividades por lead.
  */
 export function buildDashboardMetrics(
   leads: LeadRecord[],
-  proposalsByLead: Map<number, ProposalApiResponse[]>,
+  proposalSummary: ProposalSummaryResponse | null,
   _activitiesByLead: Map<number, ActivityApiResponse[]>,
   companies: CompanyApiResponse[],
   now = new Date(),
@@ -72,11 +70,6 @@ export function buildDashboardMetrics(
 
   const openValue = open.reduce((sum, lead) => sum + Number(lead.estimated_value ?? 0), 0);
   const openAverage = open.length > 0 ? openValue / open.length : 0;
-
-  const allProposals = Array.from(proposalsByLead.values()).flat();
-  const pending = allProposals.filter((proposal) => proposal.status === 'pending');
-  const accepted = allProposals.filter((proposal) => proposal.status === 'accepted');
-  const pendingLeadIds = new Set(pending.map((proposal) => proposal.lead_id));
 
   const stageCounts = new Map<LeadStatus, number>();
   for (const lead of active) {
@@ -116,10 +109,10 @@ export function buildDashboardMetrics(
     closedLeads: closed,
     openValue,
     openAverage,
-    pendingProposalsCount: pending.length,
-    pendingProposalsLeads: pendingLeadIds.size,
-    pendingProposalsValue: pending.reduce((sum, proposal) => sum + Number(proposal.value ?? 0), 0),
-    acceptedProposalsValue: accepted.reduce((sum, proposal) => sum + Number(proposal.value ?? 0), 0),
+    pendingProposalsCount: proposalSummary?.pending_count ?? 0,
+    pendingProposalsLeads: proposalSummary?.pending_leads ?? 0,
+    pendingProposalsValue: proposalSummary?.pending_value ?? 0,
+    acceptedProposalsValue: proposalSummary?.accepted_value ?? 0,
     funnel,
     results,
     recentLeads,

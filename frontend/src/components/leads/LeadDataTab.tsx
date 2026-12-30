@@ -3,53 +3,11 @@ import { ChevronDown } from 'lucide-react';
 import { LeadStatusSelect } from './LeadStatusSelect';
 import { ErrorState, LoadingState } from '../ui/Feedback';
 import { ACTIVITY_TYPE_ICONS, ACTIVITY_TYPE_LABELS, formatCurrency, formatDate, formatTimestamp, getInitials } from './lead-format';
-import { leadDisplayStatus, type LeadRecord } from './lead-types';
+import type { LeadRecord } from './lead-types';
 import type { CompanyApiResponse } from '../../services/companies.service';
 import type { ActivityApiResponse } from '../../services/activities.service';
-import { statusToApi, type LeadStatus } from '../../schemas/lead.schema';
+import type { LeadFormState } from './lead-form';
 import { cn } from '../ui/cn';
-
-export interface LeadFormState {
-  name: string;
-  email: string;
-  phone: string;
-  companyId: number | null;
-  subject: string;
-  description: string;
-  estimatedValue: number;
-  /** Uma das seis etapas exibidas. */
-  statusExibido: LeadStatus;
-  /** Valor enviado à API (uma das quatro). */
-  statusToApi: LeadRecord['status'];
-}
-
-export function buildLeadFormState(lead: LeadRecord): LeadFormState {
-  const statusExibido = leadDisplayStatus(lead);
-  return {
-    name: lead.name,
-    email: lead.email,
-    phone: lead.phone ?? '',
-    companyId: lead.company_id,
-    subject: lead.subject ?? '',
-    description: lead.description ?? '',
-    estimatedValue: lead.estimated_value ?? 0,
-    statusExibido,
-    statusToApi: statusToApi[statusExibido],
-  };
-}
-
-export function isLeadFormDirty(form: LeadFormState, lead: LeadRecord): boolean {
-  return (
-    form.name.trim() !== lead.name ||
-    form.email.trim() !== lead.email ||
-    form.phone.trim() !== (lead.phone ?? '') ||
-    form.companyId !== lead.company_id ||
-    form.subject.trim() !== (lead.subject ?? '') ||
-    form.description.trim() !== (lead.description ?? '') ||
-    Number(form.estimatedValue) !== Number(lead.estimated_value ?? 0) ||
-    form.statusExibido !== leadDisplayStatus(lead)
-  );
-}
 
 export interface LeadDataTabProps {
   form: LeadFormState;
@@ -117,9 +75,7 @@ export const LeadDataTab: React.FC<LeadDataTabProps> = ({
             <LeadStatusSelect
               id="lead-status"
               value={form.statusExibido}
-              onChange={(status) =>
-                onChange({ ...form, statusExibido: status, statusToApi: statusToApi[status] })
-              }
+              onChange={(status) => onChange({ ...form, statusExibido: status })}
               className="mt-1.5"
             />
           </div>

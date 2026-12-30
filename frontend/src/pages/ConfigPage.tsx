@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { 
-  profileSettingsSchema, 
-  createUserSchema, 
-  type ProfileSettingsFormData, 
-  type CreateUserFormData 
+import {
+  profileUsernameSchema,
+  profilePasswordSchema,
+  createUserSchema,
+  type ProfileUsernameFormData,
+  type ProfilePasswordFormData,
+  type CreateUserFormData,
 } from '../schemas/config.schema';
 import { useAuth } from '../contexts/useAuth';
 import { usersService } from '../services/users.service';
@@ -18,23 +20,66 @@ interface ConfigPageProps {
   isAdmin?: boolean;
 }
 
+type InlineMessage = { type: 'success' | 'error'; text: string } | null;
+
+const MessageAlert: React.FC<{ message: InlineMessage; className?: string }> = ({
+  message,
+  className = 'mb-4',
+}) =>
+  message ? (
+    <div
+      role={message.type === 'error' ? 'alert' : 'status'}
+      className={`p-3.5 ${className} text-xs font-medium rounded-2xl ${
+        message.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+      }`}
+    >
+      {message.text}
+    </div>
+  ) : null;
+
 export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
   const { user, refreshUser } = useAuth();
-  const [profileMessage, setProfileMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [userMessage, setUserMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Blocos independentes do perfil: cada um tem o próprio feedback e o próprio botão.
+  const [usernameMessage, setUsernameMessage] = useState<InlineMessage>(null);
+  const [passwordMessage, setPasswordMessage] = useState<InlineMessage>(null);
+
+  const [userMessage, setUserMessage] = useState<InlineMessage>(null);
   const [registeredUsers, setRegisteredUsers] = useState<UserResponse[]>([]);
   const [usersPage, setUsersPage] = useState(1);
   const [selectedUser, setSelectedUser] = useState<UserResponse | null>(null);
   const [isUsersLoading, setIsUsersLoading] = useState(isAdmin);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [usersReloadToken, setUsersReloadToken] = useState(0);
 
   useEffect(() => {
     if (!isAdmin) return;
 
-    usersService.getAll()
-      .then(setRegisteredUsers)
-      .catch((err) => console.error('Erro ao carregar usuários:', err))
-      .finally(() => setIsUsersLoading(false));
-  }, [isAdmin]);
+    let isMounted = true;
+    setIsUsersLoading(true);
+    setUsersError(null);
+
+    usersService
+      .getAll()
+      .then((data) => {
+        if (isMounted) setRegisteredUsers(data);
+      })
+      .catch((err) => {
+        console.error('Erro ao carregar usuários:', err);
+        if (isMounted) {
+          setUsersError(getApiErrorMessage(err, 'Não foi possível carregar os usuários.'));
+        }
+      })
+      .finally(() => {
+        if (isMounted) setIsUsersLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isAdmin, usersReloadToken]);
+
+  const retryLoadUsers = () => setUsersReloadToken((token) => token + 1);
 
   const usersPerPage = 5;
   const totalUsersPages = Math.max(1, Math.ceil(registeredUsers.length / usersPerPage));
@@ -43,30 +88,76 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
     [registeredUsers, usersPage],
   );
 
-  const formatRole = (role: UserResponse['role']) => ({ admin: 'Administrador', manager: 'Gerente', sales: 'Vendedor' })[role];
+  const formatRole = (role: UserResponse['role']) =>
+    ({ admin: 'Administrador', manager: 'Gerente', sales: 'Vendedor' })[role];
 
-  
+  // --- Bloco "Usuário" (só username) ---------------------------------------
   const {
-    register: registerProfile,
-    handleSubmit: handleSubmitProfile,
-    formState: { errors: profileErrors, isSubmitting: isProfileSubmitting },
-    reset: resetProfile,
-  } = useForm<ProfileSettingsFormData>({
-    resolver: zodResolver(profileSettingsSchema),
-    defaultValues: {
-      username: user?.username || '',
-      currentPassword: '',
-      newPassword: '',
-      confirmNewPassword: '',
-    },
+    register: registerUsername,
+    handleSubmit: handleSubmitUsername,
+    formState: { errors: usernameErrors, isSubmitting: isUsernameSubmitting, isDirty: isUsernameDirty },
+    reset: resetUsername,
+  } = useForm<ProfileUsernameFormData>({
+    resolver: zodResolver(profileUsernameSchema),
+    defaultValues: { username: user?.username ?? '' },
   });
 
-  
   useEffect(() => {
-    resetProfile({ username: user?.username ?? '', currentPassword: '', newPassword: '', confirmNewPassword: '' });
-  }, [user?.username, resetProfile]);
+    resetUsername({ username: user?.username ?? '' });
+  }, [user?.username, resetUsername]);
 
-  
+  const onUsernameSubmit = async (data: ProfileUsernameFormData) => {
+    if (!user) return;
+    setUsernameMessage(null);
+    setPasswordMessage(null);
+    try {
+      if (data.username !== user.username) {
+        await usersService.updateUsername(user.id, { username: data.username });
+      }
+      await refreshUser();
+      setUsernameMessage({ type: 'success', text: 'Usuário atualizado com sucesso!' });
+      resetUsername({ username: data.username });
+    } catch (err) {
+      console.error('Erro ao atualizar usuário:', err);
+      setUsernameMessage({
+        type: 'error',
+        text: getApiErrorMessage(err, 'Erro ao atualizar o nome de usuário.'),
+      });
+    }
+  };
+
+  // --- Bloco "Alterar senha" (só senha) -----------------------------------
+  const {
+    register: registerPassword,
+    handleSubmit: handleSubmitPassword,
+    formState: { errors: passwordErrors, isSubmitting: isPasswordSubmitting, isDirty: isPasswordDirty },
+    reset: resetPassword,
+  } = useForm<ProfilePasswordFormData>({
+    resolver: zodResolver(profilePasswordSchema),
+    defaultValues: { currentPassword: '', newPassword: '', confirmNewPassword: '' },
+  });
+
+  const onPasswordSubmit = async (data: ProfilePasswordFormData) => {
+    if (!user) return;
+    setPasswordMessage(null);
+    setUsernameMessage(null);
+    try {
+      await usersService.updatePassword(user.id, {
+        current_password: data.currentPassword,
+        new_password: data.newPassword,
+      });
+      setPasswordMessage({ type: 'success', text: 'Senha alterada com sucesso!' });
+      resetPassword({ currentPassword: '', newPassword: '', confirmNewPassword: '' });
+    } catch (err) {
+      console.error('Erro ao alterar senha:', err);
+      setPasswordMessage({
+        type: 'error',
+        text: getApiErrorMessage(err, 'Erro ao alterar a senha.'),
+      });
+    }
+  };
+
+  // --- Criar usuário (admin) ----------------------------------------------
   const {
     register: registerUser,
     handleSubmit: handleSubmitUser,
@@ -81,41 +172,6 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
       role: 'sales',
     },
   });
-
-  const onProfileSubmit = async (data: ProfileSettingsFormData) => {
-    if (!user) return;
-    if (data.username.trim().length < 3) return;
-    setProfileMessage(null);
-    try {
-      
-      if (data.username !== user.username) {
-        await usersService.updateUsername(user.id, { username: data.username });
-      }
-
-      
-      if (data.newPassword && data.currentPassword) {
-        await usersService.updatePassword(user.id, {
-          current_password: data.currentPassword,
-          new_password: data.newPassword,
-        });
-      }
-
-      await refreshUser();
-      setProfileMessage({ type: 'success', text: 'Alterações de perfil salvas com sucesso!' });
-      resetProfile({
-        username: data.username,
-        currentPassword: '',
-        newPassword: '',
-        confirmNewPassword: '',
-      });
-    } catch (err) {
-      console.error('Erro ao atualizar perfil:', err);
-      setProfileMessage({ 
-        type: 'error', 
-        text: getApiErrorMessage(err, 'Erro ao atualizar dados do perfil.') 
-      });
-    }
-  };
 
   const onUserSubmit = async (data: CreateUserFormData) => {
     setUserMessage(null);
@@ -132,16 +188,16 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
       setRegisteredUsers((current) => [createdUser, ...current]);
       setUsersPage(1);
 
-      setUserMessage({ 
-        type: 'success', 
-        text: `Usuário "${data.username}" criado! (Perfil: ${data.role === 'sales' ? 'Vendedor' : data.role === 'manager' ? 'Gerente' : 'Administrador'})`
+      setUserMessage({
+        type: 'success',
+        text: `Usuário "${data.username}" criado! (Perfil: ${data.role === 'sales' ? 'Vendedor' : data.role === 'manager' ? 'Gerente' : 'Administrador'})`,
       });
       resetUser();
     } catch (err) {
       console.error('Erro ao criar usuário:', err);
-      setUserMessage({ 
-        type: 'error', 
-        text: getApiErrorMessage(err, 'Erro ao criar usuário.') 
+      setUserMessage({
+        type: 'error',
+        text: getApiErrorMessage(err, 'Erro ao criar usuário.'),
       });
     }
   };
@@ -165,112 +221,130 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
     <>
         <main className="p-8 sm:p-10 max-w-6xl space-y-8">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
-          
+
             <div>
               <h2 className="text-2xl font-bold text-[#8A4A28] mb-4">
                 Configurações de perfil
               </h2>
 
               <div className="bg-[#EFE8DC] rounded-3xl p-6 sm:p-8 border border-[#DFD6C7] shadow-sm">
-                {/* Header do Perfil com Avatar e Botão Update */}
+                {/* Header do Perfil com Avatar */}
                 <div className="flex items-center gap-4 mb-6">
                   <div className="w-16 h-16 rounded-full border-2 border-white bg-[#98AE9D] text-white text-2xl font-bold shadow-sm shrink-0 flex items-center justify-center">
                     {(user?.username || 'Usuário').charAt(0).toUpperCase()}
                   </div>
 
-                  <div>
-                    <button
-                      type="button"
-                      className="px-4 py-1 bg-[#98AE9D] hover:bg-[#879D8C] text-white text-xs font-semibold rounded-full shadow-2xs transition-all cursor-pointer mb-1"
-                    >
-                      Atualizar
-                    </button>
-                    <h3 className="text-lg font-bold text-[#3B2317]">{user?.username || 'Usuário'}</h3>
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-bold text-[#3B2317] truncate">{user?.username || 'Usuário'}</h3>
+                    <p className="text-xs text-[#7D7068]">{formatRole(user?.role ?? 'sales')}</p>
                   </div>
                 </div>
 
-                {profileMessage && (
-                  <div className={`p-3.5 mb-4 text-xs font-medium rounded-2xl ${
-                    profileMessage.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                  }`}>
-                    {profileMessage.text}
-                  </div>
-                )}
-
-                {/* Formulário de Perfil */}
-                <form onSubmit={handleSubmitProfile(onProfileSubmit)} className="space-y-4">
-                  {/* Username */}
+                {/* Bloco 1: Usuário (só username) */}
+                <form onSubmit={handleSubmitUsername(onUsernameSubmit)} className="space-y-4" aria-label="Alterar usuário">
                   <div>
-                    <label className="block text-xs font-semibold text-[#5A4B42] mb-1">
+                    <label htmlFor="profile-username" className="block text-xs font-semibold text-[#5A4B42] mb-1">
                       Usuário
                     </label>
                     <input
+                      id="profile-username"
                       type="text"
-                      {...registerProfile('username')}
+                      autoComplete="username"
+                      {...registerUsername('username')}
                       className="w-full pb-2 bg-transparent border-b border-[#A3968C] text-sm text-[#3B2317] font-medium focus:outline-none focus:border-[#BA5827] transition-colors"
                     />
-                    {profileErrors.username && (
-                      <p className="text-xs text-red-500 mt-1">{profileErrors.username.message}</p>
+                    {usernameErrors.username && (
+                      <p className="text-xs text-red-500 mt-1">{usernameErrors.username.message}</p>
                     )}
                   </div>
 
-                  <div className="pt-2">
-                    <h4 className="text-sm font-bold text-[#3B2317] mb-3">
-                      Alterar senha
-                    </h4>
+                  <MessageAlert message={usernameMessage} />
 
-                    <div className="mb-3">
-                      <input
-                        type="password"
-                        placeholder="Senha atual"
-                        {...registerProfile('currentPassword')}
-                        className="w-full pb-2 bg-transparent border-b border-[#A3968C] text-sm text-[#3B2317] placeholder-[#8C7F76] focus:outline-none focus:border-[#BA5827] transition-colors"
-                      />
-                      {profileErrors.currentPassword && (
-                        <p className="text-xs text-red-500 mt-1">{profileErrors.currentPassword.message}</p>
-                      )}
-                    </div>
-
-                    {/* New Password */}
-                    <div className="mb-3">
-                      <input
-                        type="password"
-                        placeholder="Nova senha"
-                        {...registerProfile('newPassword')}
-                        className="w-full pb-2 bg-transparent border-b border-[#A3968C] text-sm text-[#3B2317] placeholder-[#8C7F76] focus:outline-none focus:border-[#BA5827] transition-colors"
-                      />
-                      {profileErrors.newPassword && (
-                        <p className="text-xs text-red-500 mt-1">{profileErrors.newPassword.message}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <input
-                        type="password"
-                        placeholder="Confirmar nova senha"
-                        {...registerProfile('confirmNewPassword')}
-                        className="w-full pb-2 bg-transparent border-b border-[#A3968C] text-sm text-[#3B2317] placeholder-[#8C7F76] focus:outline-none focus:border-[#BA5827] transition-colors"
-                      />
-                      {profileErrors.confirmNewPassword && (
-                        <p className="text-xs text-red-500 mt-1">{profileErrors.confirmNewPassword.message}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="pt-4">
+                  <div className="flex justify-end">
                     <button
                       type="submit"
-                      disabled={isProfileSubmitting}
-                      className="w-full py-3 bg-[#98AE9D] hover:bg-[#859B8A] active:scale-[0.99] text-white font-semibold text-sm rounded-2xl shadow-sm transition-all cursor-pointer"
+                      disabled={isUsernameSubmitting || !isUsernameDirty}
+                      className="px-5 py-2 bg-[#98AE9D] hover:bg-[#859B8A] active:scale-[0.99] text-white font-semibold text-xs rounded-2xl shadow-sm transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      Salvar alterações
+                      {isUsernameSubmitting ? 'Salvando...' : 'Salvar usuário'}
+                    </button>
+                  </div>
+                </form>
+
+                {/* Bloco 2: Alterar senha (só senha) */}
+                <form
+                  onSubmit={handleSubmitPassword(onPasswordSubmit)}
+                  className="space-y-4 pt-6 mt-2 border-t border-[#D8CFC2]"
+                  aria-label="Alterar senha"
+                >
+                  <h4 className="text-sm font-bold text-[#3B2317]">
+                    Alterar senha
+                  </h4>
+
+                  <div>
+                    <label htmlFor="profile-current-password" className="block text-xs font-semibold text-[#5A4B42] mb-1">
+                      Senha atual
+                    </label>
+                    <input
+                      id="profile-current-password"
+                      type="password"
+                      autoComplete="current-password"
+                      {...registerPassword('currentPassword')}
+                      className="w-full pb-2 bg-transparent border-b border-[#A3968C] text-sm text-[#3B2317] focus:outline-none focus:border-[#BA5827] transition-colors"
+                    />
+                    {passwordErrors.currentPassword && (
+                      <p className="text-xs text-red-500 mt-1">{passwordErrors.currentPassword.message}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label htmlFor="profile-new-password" className="block text-xs font-semibold text-[#5A4B42] mb-1">
+                      Nova senha
+                    </label>
+                    <input
+                      id="profile-new-password"
+                      type="password"
+                      autoComplete="new-password"
+                      {...registerPassword('newPassword')}
+                      className="w-full pb-2 bg-transparent border-b border-[#A3968C] text-sm text-[#3B2317] focus:outline-none focus:border-[#BA5827] transition-colors"
+                    />
+                    {passwordErrors.newPassword && (
+                      <p className="text-xs text-red-500 mt-1">{passwordErrors.newPassword.message}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label htmlFor="profile-confirm-password" className="block text-xs font-semibold text-[#5A4B42] mb-1">
+                      Confirmar nova senha
+                    </label>
+                    <input
+                      id="profile-confirm-password"
+                      type="password"
+                      autoComplete="new-password"
+                      {...registerPassword('confirmNewPassword')}
+                      className="w-full pb-2 bg-transparent border-b border-[#A3968C] text-sm text-[#3B2317] focus:outline-none focus:border-[#BA5827] transition-colors"
+                    />
+                    {passwordErrors.confirmNewPassword && (
+                      <p className="text-xs text-red-500 mt-1">{passwordErrors.confirmNewPassword.message}</p>
+                    )}
+                  </div>
+
+                  <MessageAlert message={passwordMessage} />
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={isPasswordSubmitting || !isPasswordDirty}
+                      className="px-5 py-2 bg-[#98AE9D] hover:bg-[#859B8A] active:scale-[0.99] text-white font-semibold text-xs rounded-2xl shadow-sm transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {isPasswordSubmitting ? 'Alterando...' : 'Alterar senha'}
                     </button>
                   </div>
                 </form>
               </div>
             </div>
 
-            {/* CARD 2: Admin: User Management (visível apenas para admin ou conforme imagem) */}
+            {/* CARD 2: Admin: User Management */}
             {isAdmin && (
               <div>
                 <h2 className="text-2xl font-bold text-[#8A4A28] mb-4">
@@ -282,17 +356,13 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
                     Criar novo usuário
                   </h3>
 
-                  {userMessage && (
-                    <div className={`p-3.5 mb-4 text-xs font-medium rounded-2xl ${
-                      userMessage.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                    }`}>
-                      {userMessage.text}
-                    </div>
-                  )}
+                  <MessageAlert message={userMessage} />
 
                   <form onSubmit={handleSubmitUser(onUserSubmit)} className="space-y-5">
                     <div>
+                      <label htmlFor="create-user-username" className="sr-only">Usuário</label>
                       <input
+                        id="create-user-username"
                         type="text"
                         placeholder="Usuário"
                         {...registerUser('username')}
@@ -303,11 +373,13 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
                       )}
                     </div>
 
-                    {/* Password */}
                     <div>
+                      <label htmlFor="create-user-password" className="sr-only">Senha</label>
                       <input
+                        id="create-user-password"
                         type="password"
                         placeholder="Senha"
+                        autoComplete="new-password"
                         {...registerUser('password')}
                         className="w-full pb-2 bg-transparent border-b border-[#A3968C] text-sm text-[#3B2317] placeholder-[#8C7F76] focus:outline-none focus:border-[#BA5827] transition-colors"
                       />
@@ -317,9 +389,12 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
                     </div>
 
                     <div>
+                      <label htmlFor="create-user-confirm-password" className="sr-only">Confirmar senha</label>
                       <input
+                        id="create-user-confirm-password"
                         type="password"
                         placeholder="Confirmar senha"
+                        autoComplete="new-password"
                         {...registerUser('confirmPassword')}
                         className="w-full pb-2 bg-transparent border-b border-[#A3968C] text-sm text-[#3B2317] placeholder-[#8C7F76] focus:outline-none focus:border-[#BA5827] transition-colors"
                       />
@@ -328,13 +403,13 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
                       )}
                     </div>
 
-                    {/* Assign Role */}
                     <div>
-                      <label className="block text-xs font-semibold text-[#5A4B42] mb-1.5">
+                      <label htmlFor="create-user-role" className="block text-xs font-semibold text-[#5A4B42] mb-1.5">
                         Atribuir perfil
                       </label>
                       <div className="relative">
                         <select
+                          id="create-user-role"
                           {...registerUser('role')}
                           className="w-full px-4 py-2.5 bg-[#FAF6F0] border border-[#BACBB9] rounded-xl text-sm text-[#3B2317] focus:outline-none focus:ring-2 focus:ring-[#77917B]/20 cursor-pointer appearance-none"
                         >
@@ -350,12 +425,11 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
                       </div>
                     </div>
 
-                    {/* Botões Create User e Cancel */}
                     <div className="pt-4 space-y-3 text-center">
                       <button
                         type="submit"
                         disabled={isUserSubmitting}
-                        className="w-full py-3 bg-[#98AE9D] hover:bg-[#859B8A] active:scale-[0.99] text-white font-semibold text-sm rounded-2xl shadow-sm transition-all cursor-pointer"
+                        className="w-full py-3 bg-[#98AE9D] hover:bg-[#859B8A] active:scale-[0.99] text-white font-semibold text-sm rounded-2xl shadow-sm transition-all cursor-pointer disabled:opacity-50"
                       >
                         Criar usuário
                       </button>
@@ -376,11 +450,29 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
                         <h3 className="text-base font-bold text-[#3B2317]">Usuários registrados</h3>
                         <p className="text-xs text-[#7D7068]">Selecione um usuário para gerenciá-lo.</p>
                       </div>
-                      <span className="rounded-full bg-[#FAF6F0] px-3 py-1 text-xs font-bold text-[#685A52]">{registeredUsers.length}</span>
+                      <span className="rounded-full bg-[#FAF6F0] px-3 py-1 text-xs font-bold text-[#685A52]">
+                        {registeredUsers.length}
+                      </span>
                     </div>
 
                     {isUsersLoading ? (
-                      <p className="py-6 text-center text-sm text-[#7D7068]">Carregando usuários...</p>
+                      <p className="py-6 text-center text-sm text-[#7D7068]" role="status" aria-live="polite">
+                        Carregando usuários...
+                      </p>
+                    ) : usersError ? (
+                      <div
+                        role="alert"
+                        className="flex flex-col items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-red-700"
+                      >
+                        <p>{usersError}</p>
+                        <button
+                          type="button"
+                          onClick={retryLoadUsers}
+                          className="rounded-xl border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                        >
+                          Tentar novamente
+                        </button>
+                      </div>
                     ) : visibleUsers.length === 0 ? (
                       <p className="py-6 text-center text-sm text-[#7D7068]">Nenhum usuário cadastrado.</p>
                     ) : (
@@ -392,7 +484,9 @@ export const ConfigPage: React.FC<ConfigPageProps> = ({ isAdmin = true }) => {
                             onClick={() => setSelectedUser(registeredUser)}
                             className="flex w-full items-center gap-3 rounded-2xl border border-[#DFD6C7] bg-[#FAF6F0] p-3 text-left transition-colors hover:border-[#BA5827] hover:bg-white cursor-pointer"
                           >
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#98AE9D] text-sm font-bold text-white">{registeredUser.username.charAt(0).toUpperCase()}</span>
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#98AE9D] text-sm font-bold text-white">
+                              {registeredUser.username.charAt(0).toUpperCase()}
+                            </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-sm font-semibold text-[#3B2317]">{registeredUser.username}</span>
                               <span className="block text-xs text-[#7D7068]">{formatRole(registeredUser.role)}</span>

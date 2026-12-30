@@ -8,12 +8,14 @@ import { ConfirmDialog } from '../ui/Dialog';
 import { cn } from '../ui/cn';
 import { useLeadDirectory } from './useLeadDirectory';
 import { leadDisplayStatus, type LeadRecord } from './lead-types';
-import { LeadDataTab, buildLeadFormState, isLeadFormDirty, type LeadFormState } from './LeadDataTab';
+import { LeadDataTab } from './LeadDataTab';
+import { buildLeadFormState, isLeadFormDirty, type LeadFormState } from './lead-form';
 import { LeadActivitiesTab } from './LeadActivitiesTab';
 import { LeadProposalsTab } from './LeadProposalsTab';
 import { activitiesService, type ActivityApiResponse } from '../../services/activities.service';
 import { proposalsService, type ProposalApiResponse } from '../../services/proposals.service';
 import { leadsService } from '../../services/leads.service';
+import { normalizePhone, statusToApi } from '../../schemas/lead.schema';
 import { getApiErrorMessage, getApiErrorStatus } from '../../services/apiError';
 
 export type LeadTab = 'dados' | 'atividades' | 'propostas';
@@ -178,18 +180,14 @@ export const LeadDetailPanel: React.FC<LeadDetailPanelProps> = ({
       const updated = await leadsService.update(lead.id, {
         name: form.name.trim(),
         email: form.email.trim(),
-        phone: form.phone.trim() || null,
+        phone: form.phone.trim() ? normalizePhone(form.phone) : null,
         company_id: form.companyId,
         subject: form.subject.trim(),
         description: form.description.trim() || null,
         estimated_value: form.estimatedValue,
-        status: form.statusToApi,
+        status: statusToApi[form.statusExibido],
       });
-      onLeadUpdated({
-        ...lead,
-        ...updated,
-        statusExibido: form.statusExibido,
-      });
+      onLeadUpdated({ ...lead, ...updated });
     } catch (error) {
       setSaveError(getApiErrorMessage(error, 'Não foi possível salvar as alterações.'));
     } finally {

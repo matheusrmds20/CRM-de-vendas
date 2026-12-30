@@ -10,6 +10,7 @@ import { formatCurrency } from '../leads/lead-format';
 import type { CompanyApiResponse } from '../../services/companies.service';
 import type { ActivityTypeApi } from '../../services/activities.service';
 import { leadDisplayStatus } from '../leads/lead-types';
+import { COMPANY_STATUS_LABELS } from '../../schemas/company.schema';
 
 export interface CompanyReadPanelProps {
   company: CompanyApiResponse;
@@ -66,6 +67,14 @@ export const CompanyReadPanel: React.FC<CompanyReadPanelProps> = ({
               aria-hidden
             />
             {isActive ? 'Ativo' : 'Inativo'}
+            <span className="text-ink-3" aria-hidden>·</span>
+            <span>{COMPANY_STATUS_LABELS[company.status] ?? company.status}</span>
+            {company.sector ? (
+              <>
+                <span className="text-ink-3" aria-hidden>·</span>
+                <span className="truncate capitalize">{company.sector}</span>
+              </>
+            ) : null}
           </p>
         </div>
 

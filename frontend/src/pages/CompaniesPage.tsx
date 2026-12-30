@@ -6,11 +6,16 @@ import { FilterBar, SearchInput, SelectFilter, ClearFilters } from '../component
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/Feedback';
 import { CompaniesTable } from '../components/companies/CompaniesTable';
 import { CompanyReadPanel } from '../components/companies/CompanyReadPanel';
-import { useCompanyDirectory } from '../components/companies/useCompanyDirectory';
+import {
+  useCompanyDirectory,
+  useCompanyLeads,
+} from '../components/companies/useCompanyDirectory';
 import { companiesService, type CompanyApiResponse } from '../services/companies.service';
 import { getApiErrorMessage, getApiErrorStatus } from '../services/apiError';
 
 const PAGE_SIZE = 10;
+
+const ALL = 'all';
 
 export const CompaniesPage: React.FC = () => {
   const navigate = useNavigate();
@@ -23,6 +28,7 @@ export const CompaniesPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [sectorFilter, setSectorFilter] = useState<string>(ALL);
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
@@ -56,10 +62,18 @@ export const CompaniesPage: React.FC = () => {
 
   const handleRefresh = useCallback(() => {
     setReloadToken((token) => token + 1);
-    directory.reload();
-  }, [directory]);
+  }, []);
 
-  const hasFilters = search.trim() !== '' || statusFilter !== 'all';
+  const hasFilters = search.trim() !== '' || statusFilter !== 'all' || sectorFilter !== ALL;
+
+  /** Setores disponiveis no combo (da propria lista carregada). */
+  const sectorOptions = useMemo(() => {
+    const unique = new Set<string>();
+    companies.forEach((company) => {
+      if (company.sector) unique.add(company.sector);
+    });
+    return [...unique].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [companies]);
 
   const filteredCompanies = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -67,14 +81,16 @@ export const CompaniesPage: React.FC = () => {
     return companies.filter((company) => {
       if (statusFilter === 'active' && !company.is_active) return false;
       if (statusFilter === 'inactive' && company.is_active) return false;
+      if (sectorFilter !== ALL && (company.sector ?? '') !== sectorFilter) return false;
       if (!term) return true;
 
       const byName = company.name.toLowerCase().includes(term);
+      const bySector = (company.sector ?? '').toLowerCase().includes(term);
       const cnpjDigits = company.cnpj.replace(/\D/g, '');
       const byCnpj = onlyDigits.length > 0 ? cnpjDigits.includes(onlyDigits) : cnpjDigits.includes(term);
-      return byName || byCnpj;
+      return byName || bySector || byCnpj;
     });
-  }, [companies, search, statusFilter]);
+  }, [companies, search, statusFilter, sectorFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCompanies.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -85,7 +101,7 @@ export const CompaniesPage: React.FC = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter]);
+  }, [search, statusFilter, sectorFilter]);
 
   // Mantém uma seleção válida: quando a empresa selecionada some do filtro/página,
   // seleciona a primeira visível (comportamento de leitura).
@@ -101,6 +117,9 @@ export const CompaniesPage: React.FC = () => {
   const selectedIndex = filteredCompanies.findIndex((company) => company.id === selectedId);
   const selectedCompany = selectedIndex >= 0 ? filteredCompanies[selectedIndex] : null;
 
+  // Leads/atividades vem da API por empresa selecionada (sem N+1 no cliente).
+  const companyLeads = useCompanyLeads(selectedCompany?.id ?? null, reloadToken, directory.userName);
+
   const rangeStart = (currentPage - 1) * PAGE_SIZE;
   const rangeLabel =
     filteredCompanies.length === 0
@@ -110,6 +129,7 @@ export const CompaniesPage: React.FC = () => {
   const handleClearFilters = () => {
     setSearch('');
     setStatusFilter('all');
+    setSectorFilter(ALL);
   };
 
   const goToCompany = (offset: number) => {
@@ -150,6 +170,17 @@ export const CompaniesPage: React.FC = () => {
           label="Pesquisar empresas por nome ou CNPJ"
         />
         <SelectFilter
+          label="Filtrar por setor"
+          value={sectorFilter}
+          onValueChange={setSectorFilter}
+          options={[
+            { value: ALL, label: 'Todos os setores' },
+            ...sectorOptions.map((sector) => ({ value: sector, label: sector })),
+          ]}
+          icon={<Tags className="size-3.5" aria-hidden />}
+          className="w-[176px] shrink-0 capitalize"
+        />
+        <SelectFilter
           label="Filtrar por status"
           value={statusFilter}
           onValueChange={setStatusFilter}
@@ -162,7 +193,7 @@ export const CompaniesPage: React.FC = () => {
           className="w-[168px] shrink-0"
         />
         <span className="tabular ml-1 text-[13px] text-ink-3">
-          {search.trim() !== '' || statusFilter !== 'all'
+          {search.trim() !== '' || statusFilter !== 'all' || sectorFilter !== ALL
             ? `${filteredCompanies.length} de ${companies.length} ${companies.length === 1 ? 'empresa' : 'empresas'}`
             : `${activeCount} ${activeCount === 1 ? 'ativa' : 'ativas'}`}
         </span>
@@ -213,10 +244,10 @@ export const CompaniesPage: React.FC = () => {
             <CompanyReadPanel
               className="max-h-full"
               company={selectedCompany}
-              leads={directory.leadsByCompany.get(selectedCompany.id) ?? []}
-              activities={directory.activitiesByCompany.get(selectedCompany.id) ?? []}
-              isLoadingLeads={directory.isLoading}
-              leadsError={directory.leadsError}
+              leads={companyLeads.leads}
+              activities={companyLeads.activities}
+              isLoadingLeads={companyLeads.isLoading}
+              leadsError={companyLeads.leadsError}
               canGoPrevious={selectedIndex > 0}
               canGoNext={selectedIndex < filteredCompanies.length - 1}
               onPrevious={() => goToCompany(-1)}

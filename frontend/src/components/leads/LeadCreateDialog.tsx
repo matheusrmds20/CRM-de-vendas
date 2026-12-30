@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ChevronDown } from 'lucide-react';
 import { Dialog } from '../ui/Dialog';
@@ -25,8 +25,7 @@ const selectClass =
 
 /**
  * Criação de lead em diálogo de 520px, com os mesmos campos e rótulos do
- * formulário inline do painel. Status inicial acompanha as seis etapas
- * exibidas, mas só as quatro aceitas pela API são enviadas.
+ * formulário inline do painel. As seis etapas exibidas são aceitas 1:1 pela API.
  */
 export const LeadCreateDialog: React.FC<LeadCreateDialogProps> = ({
   companies,
@@ -41,8 +40,8 @@ export const LeadCreateDialog: React.FC<LeadCreateDialogProps> = ({
     register,
     handleSubmit,
     reset,
+    control,
     setValue,
-    watch,
     formState: { errors },
   } = useForm<LeadCreateFormData>({
     resolver: zodResolver(leadCreateSchema),
@@ -65,7 +64,7 @@ export const LeadCreateDialog: React.FC<LeadCreateDialogProps> = ({
     }
   }, [isOpen, reset]);
 
-  const status = watch('status');
+  const status = useWatch({ control, name: 'status' });
 
   const submit = async (data: LeadCreateFormData) => {
     setApiError(null);
