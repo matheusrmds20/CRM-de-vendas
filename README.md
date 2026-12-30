@@ -5,10 +5,10 @@ Aplicacao web para gerenciamento de leads, empresas, propostas, atividades comer
 ## Funcionalidades
 
 - Autenticacao com JWT e limite de 5 tentativas de login por minuto para cada combinacao `IP + username`.
-- Invalidação de tokens ao trocar a senha ou alterar o perfil (`role`) via `token_version`. A troca de username também invalida tokens antigos na prática, porque o `sub` do JWT deixa de corresponder a um usuário existente.
+- Invalidação de tokens ao trocar a senha, alterar o perfil (`role`) ou o username via `token_version`.
 - Controle de usuarios com os perfis `admin`, `manager` e `sales`.
 - Cadastro, listagem, atualizacao e remocao de empresas e leads.
-- Busca de leads por nome/e-mail/telefone, filtro por status, ordenacao por data e paginacao.
+- Tela de Leads com busca por nome/e-mail/telefone, filtro por status, ordenacao por data e paginacao no cliente (a API `GET /leads` devolve os leads da carteira do usuario; os filtros de exibicao sao aplicados no frontend).
 - Acompanhamento de atividades por lead: ligacao, reuniao, e-mail, WhatsApp e outros.
 - Cadastro e acompanhamento de propostas comerciais.
 - Dashboard para visualizacao dos leads e empresas recentes.
@@ -169,15 +169,16 @@ raiz `GET /` (publica, apenas para verificacao), as rotas exigem o cabecalho `Au
 | Autenticacao | `POST /auth/login`, `POST /auth/register` |
 | Usuarios | `GET /users/me`, `GET /users`, `GET /users/list/by_id/{id}`, `PATCH /users/update_username/{id}`, `PATCH /users/update/{id}`, `PATCH /users/update_password/{id}`, `DELETE /users/delete/{id}` |
 | Leads | `GET /leads`, `POST /leads/create`, `PATCH /leads/update/{id}`, `DELETE /leads/delete/{id}` |
-| Empresas | `GET /companies`, `POST /companies/create`, `PATCH /companies/update/{id}`, `DELETE /companies/delete/{id}` |
+| Empresas | `GET /companies` (`?status=active|inactive|all`, `?include_inactive=true`, `?sector=`, `?company_status=`), `GET /companies/sectors`, `GET /companies/{id}/leads`, `GET /companies/{id}/activities` (`?limit=`), `POST /companies/create`, `PATCH /companies/update/{id}`, `DELETE /companies/delete/{id}` |
 | Atividades | `GET /activities/lead_id/{lead_id}`, `POST /activities/create`, `PATCH /activities/update/{id}`, `DELETE /activities/delete/{id}` |
-| Propostas | `GET /proposals/lead_id/{lead_id}`, `POST /proposals/create`, `PATCH /proposals/update/{id}`, `DELETE /proposals/delete/{id}` |
+| Propostas | `GET /proposals` (`?status=&lead_id=&from=&to=&date_field=&limit=&offset=`), `GET /proposals/summary` (`?from=&to=&date_field=`), `GET /proposals/lead_id/{lead_id}`, `POST /proposals/create`, `PATCH /proposals/update/{id}`, `DELETE /proposals/delete/{id}` |
 
 Principais estados aceitos:
 
-- Leads: `new`, `contacted`, `lost`, `won`.
+- Leads (etapas do funil): `new`, `contacted`, `qualified`, `negotiation`, `lost`, `won`.
 - Propostas: `pending`, `accepted`, `rejected`.
 - Atividades: `call`, `meeting`, `email`, `whatsapp`, `other`.
+- Empresas (status comercial): `prospect`, `active`, `negotiation`, `inactive`, `churned`.
 
 ### Observacoes de autorizacao
 
@@ -187,13 +188,14 @@ Principais estados aceitos:
 | `POST /auth/register` | Exige usuario autenticado com perfil `admin`. |
 | `GET /users` | Exige perfil `admin`. |
 | `GET /users/list/by_id/{id}` | Admin ou o proprio usuario. |
-| `PATCH /users/update_username/{id}` | Admin ou o proprio usuario. |
-| `PATCH /users/update_password/{id}` | Admin ou o proprio usuario. |
-| `PATCH /users/update/{id}` | Apenas `admin`; altera username e `role`. |
-| `DELETE /users/delete/{id}` | Admin ou o proprio usuario, respeitando as regras do ultimo admin. |
+| `PATCH /users/update_username/{id}` | Admin ou o proprio usuario. Renomear invalida os tokens antigos (`token_version`). |
+| `PATCH /users/update_password/{id}` | Admin ou o proprio usuario. O proprio usuario precisa informar `current_password`; o admin redefine a senha de terceiros sem conhecer a senha atual. |
+| `PATCH /users/update/{id}` | Apenas `admin`; altera username e `role`. Mudar o `role` invalida os tokens antigos. |
+| `DELETE /users/delete/{id}` | Apenas `admin` (soft delete); nao pode excluir o proprio usuario nem o ultimo admin ativo. |
 | `GET /companies` | Disponivel para todos os perfis autenticados. |
+| `GET /companies/{id}/leads` e `/activities` | Admin/manager veem todos os leads da empresa; `sales` ve apenas os leads da propria carteira (e as atividades desses leads). 404 se a empresa nao existir. |
 | `POST/PATCH/DELETE /companies` | Perfis `admin` e `manager`. |
-| Leads, atividades e propostas | `admin` e `manager` acessam de todos; `sales` apenas os proprios. |
+| Leads, atividades e propostas | `admin` e `manager` acessam de todos; `sales` apenas os proprios. A permissao de propostas/atividades segue o dono do **lead** (nao quem criou o registro). |
 
 ## Regras de negocio e validacoes
 
@@ -202,13 +204,20 @@ Principais estados aceitos:
 - CNPJ e validado e mascarado com `validate-docbr`.
 - Lead:
   - e-mail unico;
-  - telefone entre 9 e 11 caracteres;
+  - telefone com 9 a 11 digitos; mascara (ex.: `(11) 98842-7310`) e normalizada para digitos (`11988427310`) antes da validacao;
+  - status aceita as seis etapas do funil (sem regra de transicao obrigatoria);
   - `estimated_value >= 0`;
   - `company_id` precisa existir, quando informado.
 - Atividade: `description` entre 3 e 500 caracteres.
 - Proposta: `value >= 0`, com ate duas casas decimais.
+  - `GET /proposals` e `GET /proposals/summary`: `admin`/`manager` veem tudo; `sales` so propostas de leads proprios; `lead_id` de lead alheio retorna 403.
+  - `/proposals/summary` retorna `{ pending_count, pending_leads, pending_value, accepted_value }`; `from`/`to` filtram por `created_at` (padrao) ou `sent_at` (`date_field=sent_at`).
 - Empresa:
   - CNPJ unico;
+  - `is_active` (padrao `true`): `GET /companies` lista so as ativas por padrao; use `status=inactive|all` ou `include_inactive=true` para ver as inativas; `PATCH` com `is_active` inativa/reativa;
+  - `sector` (string, opcional, ate 80 caracteres) e normalizado para minusculas; `PATCH` com `sector: null` limpa o setor; `GET /companies?sector=` filtra por setor (case-insensitive);
+  - `status` comercial (enum `StatusCompany`: `prospect` padrao, `active`, `negotiation`, `inactive`, `churned`), independente de `is_active`; `GET /companies?company_status=` filtra pelo status comercial;
+  - `GET /companies/sectors` lista os setores distintos cadastrados (para os combos de filtro);
   - nao pode ser excluida enquanto houver leads ativos vinculados.
 - Exclusoes:
   - usuarios: soft delete (`is_active = false`), preservando leads, propostas e atividades;
@@ -224,7 +233,7 @@ Principais estados aceitos:
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
 - CORS aceita apenas `GET`, `POST`, `PATCH` e `DELETE`, com os headers `Authorization` e `Content-Type`.
-- Erros padronizados:
+- Erros padronizados — todo erro de dominio sai como `{"detail": "<mensagem>"}`:
 
 | Status | Significado |
 | --- | --- |
@@ -232,8 +241,13 @@ Principais estados aceitos:
 | 401 | Credenciais ou token invalidos. |
 | 403 | Permissao insuficiente para a acao. |
 | 404 | Recurso nao encontrado. |
-| 409 | Item ja existente. |
+| 409 | Item ja existente (lead por e-mail, empresa por CNPJ, usuario por username). |
+| 422 | Validacao dos dados: `detail` string + lista `errors` (`loc`, `msg`, `type`). |
 | 429 | Limite de tentativas de login excedido. |
+
+O `detail` e sempre uma string com a mensagem da excecao de dominio (ex.: `"Lead ja existe"`,
+`"Company já existe"`, `"Existem leads vinculados a esta empresa"`, `"Voce nao tem permissao para executar essa acao"`).
+Nos 422, `detail` traz a primeira mensagem do Pydantic (sem o prefixo `"Value error, "`) e `errors` mantem a lista completa.
 
 ## Frontend
 
@@ -321,28 +335,35 @@ pytest tests/service_tests/
 pytest tests/http_tests/
 ```
 
-Os testes utilizam banco SQLite em memoria isolado para execucao rapida e sem efeitos colaterais. Atualmente, a suite conta com **147 testes automatizados**, distribuidos em:
+Os testes utilizam banco SQLite em memoria isolado para execucao rapida e sem efeitos colaterais. Atualmente, a suite conta com **331 testes automatizados**, distribuidos em:
 
-- **Testes de Servicos (`tests/service_tests/` - 80 testes)**:
+- **Testes de Servicos (`tests/service_tests/` - 92 testes)**:
   - `test_activity_service.py` (13 testes): criacao, listagem por lead, atualizacao, remocao e validacao de permissoes.
   - `test_auth_service.py` (8 testes): registro, normalizacao de username, autenticacao e validacao de credenciais.
-  - `test_companies_service.py` (14 testes): cadastro com controle de perfil, listagem, atualizacao parcial, remocao e unicidade de CNPJ.
+  - `test_companies_service.py` (26 testes): cadastro com controle de perfil, listagem, filtros (`sector`, `company_status`, `is_active`), atualizacao parcial, remocao e unicidade de CNPJ.
   - `test_leads_service.py` (16 testes): criacao, controle de visibilidade por perfil (`sales`, `admin`, `manager`), edicao e remocao.
   - `test_proposal_service.py` (13 testes): criacao, vinculo com leads, consulta, atualizacao e controle de acesso.
   - `test_user_service.py` (16 testes): alteracao de username, troca de senha, autorizacao, bloqueio de degradacao de perfil e exclusao (soft delete).
 
-- **Testes HTTP (`tests/http_tests/` - 63 testes)**:
+- **Testes HTTP (`tests/http_tests/` - 209 testes)**:
   - `test_activities_http.py` (9 testes): endpoints de criacao, consulta por lead, atualizacao e delecao de atividades.
-  - `test_auth_http.py` (3 testes, novo): rota de login com validacao de credenciais, token e resposta de erro.
+  - `test_auth_http.py` (3 testes): rate limit do login e invalidacao de token (`token_version`).
+  - `test_backend_improvements_http.py` (34 testes): enum de 6 etapas (`qualified`/`negotiation`), `GET /proposals` + `/summary` (filtros, paginacao, escopo por vendedor), `phone` com mascara, `is_active` de empresas.
   - `test_companies_http.py` (18 testes): rotas de empresas, validacao de CNPJ e restricao para perfil `sales`.
+  - `test_company_directory_http.py` (14 testes): `GET /companies/{id}/leads` e `/activities` (escopo admin/manager vs. sales).
+  - `test_company_fields_http.py` (19 testes): `sector` e `status` comercial das empresas (`GET /companies?sector=&company_status=`, `GET /companies/sectors`, `PATCH` com `sector: null`).
+  - `test_errors_consistency_http.py` (14 testes): corpo de erro padronizado `{"detail": "<string>"}` em 400/401/403/404/409/422 e 409 de duplicidade.
   - `test_leads_http.py` (17 testes): rotas de criacao, listagem com filtros de permissao, atualizacao e remocao de leads.
+  - `test_permissions_review_http.py` (65 testes): revisao da matriz de permissoes (usuarios, propostas/atividades pelo dono do lead, auth e `token_version`).
   - `test_proposals_http.py` (8 testes): rotas de propostas, validacao de vinculo com lead e permissoes.
   - `test_users_http.py` (8 testes): rotas de alteracao de username e senha com validacao de token e usuario autenticado.
 
-- **Testes de Integracao (`tests/integration_tests/` - 4 testes)** (novo):
+- **Testes de Integracao (`tests/integration_tests/` - 30 testes)**:
   - `test_fk_keys.py` (4 testes): integridade referencial com banco real — garante que os bancos respeitem as chaves estrangeiras (PostgreSQL no CI, ou SQLite em memoria com FK habilitada). Marcados com `@pytest.mark.integration`.
+  - `test_migrations.py` (13 testes): migracoes Alembic — upgrade limpo, upgrade com dados antigos, downgrade/re-upgrade e defaults (`statusleads` com 6 etapas, `sector`/`status` das empresas). Marcados com `@pytest.mark.integration`.
+  - `test_http_integration.py` (13 testes): os comportamentos dos itens 1-9 (enum novo, `phone`, filtros de `/proposals`, `is_active`/`sector`/`company_status`, 409/400/403/422 e escopo de `/leads`) exercitados via `TestClient` sobre o banco de integracao (PostgreSQL no CI).
 
-Os testes de servicos e HTTP rodam em SQLite em memoria; a marca `integration` exige PostgreSQL real ou SQLite com `PRAGMA foreign_keys=ON`, e usa a variavel `TEST_DATABASE_URL`.
+Os testes de servicos e HTTP rodam em SQLite em memoria; a marca `integration` exige PostgreSQL real ou SQLite com `PRAGMA foreign_keys=ON`, e usa a variavel `TEST_DATABASE_URL` (os testes de migracao usam um arquivo SQLite temporario proprio).
 
 ### Como os testes rodam
 
@@ -384,6 +405,14 @@ alembic revision --autogenerate -m "descricao da alteracao"
 
 # Aplicar migracoes pendentes
 alembic upgrade head
+
+# Voltar uma migracao / voltar ate uma revisao especifica
+alembic downgrade -1
+alembic downgrade <revision>
+
+# Ver a revisao atual / o historico
+alembic current
+alembic history
 
 # Validar o frontend
 Set-Location frontend
