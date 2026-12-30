@@ -9,6 +9,8 @@ from enum import Enum as PyEnum
 class StatusLeads(str, PyEnum):
     NEW = "new"
     CONTACTED = "contacted"
+    QUALIFIED = "qualified"
+    NEGOTIATION = "negotiation"
     LOST = "lost"
     WON = "won"
 

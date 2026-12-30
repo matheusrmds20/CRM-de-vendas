@@ -21,6 +21,13 @@ class ProposalUpdate(BaseModel):
     sent_at: datetime | None = None
 
 
+class ProposalSummary(BaseModel):
+    pending_count: int
+    pending_leads: int
+    pending_value: float
+    accepted_value: float
+
+
 class ProposalResponse(BaseModel):
     id: int
     lead_id: int

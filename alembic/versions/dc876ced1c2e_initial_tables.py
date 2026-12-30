@@ -113,3 +113,10 @@ def downgrade() -> None:
     op.drop_index(op.f('ix_companies_cnpj'), table_name='companies')
     op.drop_table('companies')
     # ### end Alembic commands ###
+
+    # No PostgreSQL os enums nativos criados junto das tabelas nao sao
+    # removidos por drop_table; sem isto um re-upgrade falha com
+    # "type ... already exists". No SQLite nao existem tipos enum dedicados.
+    if op.get_bind().dialect.name == 'postgresql':
+        for enum_name in ('statusproposal', 'activitytype', 'statusleads', 'roles'):
+            op.execute(f'DROP TYPE IF EXISTS {enum_name}')

@@ -49,6 +49,16 @@ class LeadsRepository:
 
         return query.all()
 
+    def get_leads_by_company(self, company_id: int, user_id: int | None = None):
+        """Leads ativos de uma empresa; se user_id informado, restringe a carteira do usuario."""
+        query = self.db.query(LeadsDB).filter(
+            LeadsDB.company_id == company_id,
+            LeadsDB.is_active == True,
+        )
+        if user_id is not None:
+            query = query.filter(LeadsDB.user_id == user_id)
+        return query.order_by(LeadsDB.id).all()
+
     def count_by_company_id(self, company_id: int) -> int:
         """Conta leads ativos vinculados a uma empresa."""
         return self.db.query(LeadsDB).filter(

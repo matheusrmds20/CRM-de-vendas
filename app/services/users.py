@@ -59,7 +59,7 @@ class UserService:
 
         existing_user = self.repository.get_user_by_username(data.username)
         if existing_user and existing_user.id != target_user_id:
-            raise BadRequestError("Usuário ja existente")
+            raise ItemAlreadyExistsError("Usuário ja existente")
 
         if target_user_id == user.id and data.role != Roles.ADMIN:
             raise BadRequestError("Não é possível alterar o próprio perfil")
@@ -80,7 +80,10 @@ class UserService:
         if not can_manage(user, user_repo.id):
             raise NoPermissionError("Voce nao tem permissao para executar essa acao")
 
-        if not verify_password(data.current_password, user_repo.hashed_password):
+        # `current_password` so e exigida do proprio usuario: o admin pode
+        # redefinir a senha de terceiros sem conhecer a senha atual.
+        is_self = user_repo.id == user.id
+        if is_self and not verify_password(data.current_password, user_repo.hashed_password):
             raise BadRequestError("Senha atual incorreta")
 
         new_hashed_password = hash_password(data.new_password)
@@ -95,11 +98,13 @@ class UserService:
         if not user_repo:
             raise ItemNotFoundError("Nenhum user encontrado")
 
+        # Exclusao de usuario e acao administrativa: apenas admin (inclusive
+        # nao pode se auto-excluir, para nao deixar o sistema sem administrador).
+        if not can_manage_admin(user):
+            raise NoPermissionError("Voce nao tem permissao para executar essa acao")
+
         if target_id == user.id:
             raise BadRequestError("Não é possível excluir o próprio usuário")
-
-        if not can_manage(user, user_repo.id):
-            raise NoPermissionError("Voce nao tem permissao para executar essa acao")
 
         if user_repo.role == Roles.ADMIN and self.repository.count_active_admins() <= 1:
             raise BadRequestError("O sistema precisa de pelo menos um administrador ativo")

@@ -38,7 +38,12 @@ class UserRepository:
     def update_username(self, user_id: int, new_username: str):
         user = self.get_user_by_id(user_id)
 
+        username_changed = user.username != new_username
         user.username = new_username
+        if username_changed:
+            # O JWT guarda o username em `sub`; renomear sem bump deixaria
+            # tokens antigos apontando para um usuario inexistente (401).
+            user.token_version += 1
 
         try:
             self.db.commit()

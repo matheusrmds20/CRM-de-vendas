@@ -1,5 +1,6 @@
 import pytest
 from app.api.exceps import ItemAlreadyExistsError, ItemNotFoundError, NoPermissionError, BadRequestError
+from app.schemas.companies import CompanyUpdate
 
 def test_create_company_success_for_admin(company_service, admin_context, company_payload):
     result = company_service.create_company(admin_context, company_payload)
@@ -71,3 +72,108 @@ def test_delete_company_raises_unauthorized_for_sales_user(company_service, sale
 def test_delete_company_raises_when_not_found(company_service, admin_context):
     with pytest.raises(ItemNotFoundError, match="Nenhum company encontrado"):
         company_service.delete_company(admin_context, 9999)
+
+# --- Item 3: leads e atividades por empresa -------------------------------
+
+def test_get_company_leads_admin_sees_all(company_service, admin_context, company, owner_lead, foreign_lead):
+    result = company_service.get_company_leads(admin_context, company.id)
+    assert {lead.id for lead in result} == {owner_lead.id, foreign_lead.id}
+
+def test_get_company_leads_sales_only_own(company_service, sales_context, company, owner_lead, foreign_lead):
+    """Sales so ve os leads da propria carteira; o contrato nao cria vinculo empresa->vendedor."""
+    from types import SimpleNamespace
+    from app.models.users import Roles
+
+    owner_ctx = SimpleNamespace(id=owner_lead.user_id, role=Roles.SALES)
+    result = company_service.get_company_leads(owner_ctx, company.id)
+    assert [lead.id for lead in result] == [owner_lead.id]
+
+def test_get_company_leads_not_found(company_service, admin_context):
+    with pytest.raises(ItemNotFoundError, match="Nenhum company encontrado"):
+        company_service.get_company_leads(admin_context, 9999)
+
+def test_get_company_activities_sales_only_own(company_service, owner_activities, foreign_activity, company):
+    from types import SimpleNamespace
+    from app.models.users import Roles
+
+    owner_ctx = SimpleNamespace(id=owner_activities.user_id, role=Roles.SALES)
+    result = company_service.get_company_activities(owner_ctx, company.id)
+    assert [a.id for a in result] == [owner_activities.id]
+
+def test_get_company_activities_limit(company_service, admin_context, owner_activities, foreign_activity, company):
+    result = company_service.get_company_activities(admin_context, company.id, limit=1)
+    assert len(result) == 1
+    assert result[0].id == foreign_activity.id
+
+# --- Item 6: setor e status comercial nas empresas -------------------------
+
+def test_create_company_defaults_to_prospect_without_sector(company_service, admin_context, company_payload):
+    result = company_service.create_company(admin_context, company_payload)
+
+    assert result.status.value == "prospect"
+    assert result.sector is None
+
+def test_create_company_normalizes_sector_to_lowercase(company_service, admin_context):
+    from app.schemas.companies import CompanyCreate
+
+    payload = CompanyCreate(name="Com Setor", cnpj="04.252.011/0001-10", sector="  Indústria  ")
+    result = company_service.create_company(admin_context, payload)
+
+    assert result.sector == "indústria"
+
+def test_update_company_sets_sector_and_status(company_service, admin_context, company):
+    from app.models.companies import StatusCompany
+
+    payload = CompanyUpdate(sector="Comércio", status=StatusCompany.NEGOTIATION)
+    result = company_service.update_company(admin_context, company.id, payload)
+
+    assert result.sector == "comércio"
+    assert result.status.value == "negotiation"
+
+def test_update_company_clears_sector_with_explicit_null(company_service, admin_context, company):
+    company.sector = "indústria"
+    company_service.repository.update_company(company)
+
+    result = company_service.update_company(admin_context, company.id, CompanyUpdate(sector=None))
+
+    assert result.sector is None
+
+def test_get_all_companies_filters_by_sector_and_company_status(
+    company_service, admin_context, db_session
+):
+    from app.models.companies import CompanyDB, StatusCompany
+
+    rows = [
+        CompanyDB(name="a", cnpj="11.222.333/0001-81", sector="indústria", status=StatusCompany.ACTIVE),
+        CompanyDB(name="b", cnpj="11.444.777/0001-61", sector="comércio", status=StatusCompany.ACTIVE),
+        CompanyDB(name="c", cnpj="11.555.666/0001-77", sector="indústria", status=StatusCompany.CHURNED),
+    ]
+    db_session.add_all(rows)
+    db_session.commit()
+
+    by_sector = company_service.get_all_companies(admin_context, sector="INDÚSTRIA")
+    assert {c.name for c in by_sector} == {"a", "c"}
+
+    by_status = company_service.get_all_companies(admin_context, company_status="active")
+    assert {c.name for c in by_status} == {"a", "b"}
+
+    both = company_service.get_all_companies(admin_context, sector="indústria", company_status="churned")
+    assert [c.name for c in both] == ["c"]
+
+def test_get_all_companies_invalid_company_status_raises_bad_request(company_service, admin_context):
+    with pytest.raises(BadRequestError, match="status comercial invalido"):
+        company_service.get_all_companies(admin_context, company_status="invalido")
+
+def test_list_sectors_returns_distinct_sorted(company_service, admin_context, db_session):
+    from app.models.companies import CompanyDB
+
+    rows = [
+        CompanyDB(name="a", cnpj="11.222.333/0001-81", sector="indústria"),
+        CompanyDB(name="b", cnpj="11.444.777/0001-61", sector="comércio"),
+        CompanyDB(name="c", cnpj="11.555.666/0001-77", sector="indústria"),
+        CompanyDB(name="d", cnpj="11.777.888/0001-99", sector=None),
+    ]
+    db_session.add_all(rows)
+    db_session.commit()
+
+    assert company_service.list_sectors(admin_context) == ["comércio", "indústria"]
